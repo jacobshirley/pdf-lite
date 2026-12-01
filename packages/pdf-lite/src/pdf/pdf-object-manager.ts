@@ -246,6 +246,23 @@ export class PdfObjectManager implements IPdfObjectResolver {
         const discovered = this.findNewReferences(accepted)
         for (const obj of discovered) this.pending.add(obj)
 
+        // New objects get their object numbers now, so references to them
+        // can be created (and resolved) straight away.
+        const fresh = [...accepted, ...discovered].filter(
+            (o): o is PdfIndirectObject =>
+                o instanceof PdfIndirectObject && !o.inPdf(),
+        )
+        this.assignObjectNumbers(fresh)
+        for (const obj of [...accepted, ...discovered]) {
+            if (obj instanceof PdfIndirectObject) {
+                this.objectCache.set(
+                    cacheKey(obj.objectNumber, obj.generationNumber),
+                    obj,
+                )
+                this.attachResolver(obj)
+            }
+        }
+
         if (atFront) {
             this.toAdd.unshift(...accepted, ...discovered)
         } else {
@@ -656,8 +673,16 @@ export class PdfObjectManager implements IPdfObjectResolver {
             // Deleting something that was never written just un-queues it.
             if (
                 this.pending.has(obj) &&
-                !(obj instanceof PdfIndirectObject && obj.inPdf())
+                !(
+                    obj instanceof PdfIndirectObject &&
+                    this.getXrefEntries().has(obj.objectNumber)
+                )
             ) {
+                if (obj instanceof PdfIndirectObject) {
+                    this.objectCache.delete(
+                        cacheKey(obj.objectNumber, obj.generationNumber),
+                    )
+                }
                 this.pending.delete(obj)
                 this.toAdd = this.toAdd.filter((x) => x !== obj)
                 continue
@@ -1062,6 +1087,12 @@ export class PdfObjectManager implements IPdfObjectResolver {
         objectNumber: number
         generationNumber?: number
     }): PdfIndirectObject | undefined {
+        // Objects already in memory, including queued (not yet written) ones.
+        const cached = this.objectCache.get(
+            cacheKey(ref.objectNumber, ref.generationNumber ?? 0),
+        )
+        if (cached instanceof PdfIndirectObject) return cached
+
         const entries = this.getXrefEntries()
         const entry = entries.get(ref.objectNumber)
         if (!entry) {

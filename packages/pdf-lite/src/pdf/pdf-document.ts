@@ -433,7 +433,7 @@ export class PdfDocument {
      *
      * @returns A readonly array of all PDF objects
      */
-    get objects(): ReadonlyArray<PdfObject> {
+    get objects(): ReadonlyArray<PdfIndirectObject> {
         return this.objectManager.getObjects()
     }
 

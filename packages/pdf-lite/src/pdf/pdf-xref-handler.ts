@@ -185,9 +185,14 @@ export class PdfXrefHandler {
 
             // If there are compressed entries, create a hybrid xref with an XRefStm
             if (compressedEntries.length > 0) {
-                this.hybridXRefStream = new PdfIndirectObject({
-                    content: PdfXRefStream.fromEntries(compressedEntries),
-                })
+                // Reuse the same indirect object so its object number (set
+                // by finalizeObjectNumber) survives later update() calls.
+                const content = PdfXRefStream.fromEntries(compressedEntries)
+                if (this.hybridXRefStream) {
+                    this.hybridXRefStream.content = content
+                } else {
+                    this.hybridXRefStream = new PdfIndirectObject({ content })
+                }
                 // Store reference to the xref stream offset
                 this.trailerDict.set(
                     'XRefStm',
@@ -256,6 +261,8 @@ export class PdfXrefHandler {
     ): void {
         if (!newObject.inPdf()) {
             newObject.objectNumber = this.size++
+        } else if (newObject.objectNumber >= this.size) {
+            this.size = newObject.objectNumber + 1
         }
 
         if (
@@ -364,6 +371,9 @@ export class PdfXrefHandler {
     finalizeObjectNumber(): void {
         if (this.object instanceof PdfIndirectObject && !this.object.inPdf()) {
             this.object.objectNumber = this.size++
+        }
+        if (this.hybridXRefStream && !this.hybridXRefStream.inPdf()) {
+            this.hybridXRefStream.objectNumber = this.size++
         }
         // Size must never shrink below an earlier revision's Size.
         this.size = this.size

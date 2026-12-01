@@ -1,8 +1,9 @@
+import { PdfWrapper } from '../../core/objects/pdf-wrapper.js'
 import { PdfFormField } from './pdf-form-field.js'
 import { PdfAppearanceStream } from '../../graphics/pdf-appearance-stream.js'
 import { PdfString } from '../../core/objects/pdf-string.js'
 import type { PdfAcroForm } from '../pdf-acro-form.js'
-import type { PdfIndirectObject } from '../../core/objects/pdf-indirect-object.js'
+import { PdfIndirectObject } from '../../core/objects/pdf-indirect-object.js'
 
 /**
  * Button form field subtype (checkboxes, radio buttons, push buttons).
@@ -12,11 +13,15 @@ export class PdfButtonFormField extends PdfFormField {
         PdfFormField.registerFieldType('Btn', PdfButtonFormField)
     }
 
-    constructor(other?: PdfIndirectObject | { form?: PdfAcroForm }) {
+    constructor(
+        other?: PdfIndirectObject | PdfWrapper<any> | { form?: PdfAcroForm },
+    ) {
         super(other)
-        this.isWidget ??= true
-
-        if (!other || (this.isWidget && this.appearanceStates.length === 0)) {
+        const wrapping =
+            other instanceof PdfIndirectObject || other instanceof PdfWrapper
+        // Wrapping an existing field is read-only: only a brand-new button
+        // gets default widget entries and appearances.
+        if (!wrapping) {
             this.initWidget()
         }
     }

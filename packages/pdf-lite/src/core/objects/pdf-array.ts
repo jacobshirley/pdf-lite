@@ -19,7 +19,9 @@ export class PdfArray<T extends PdfObject = PdfObject>
         this.items = items
     }
 
-    static refs(items: PdfIndirectObject[]): PdfArray<PdfObjectReference> {
+    static refs(
+        items: { reference: PdfObjectReference }[],
+    ): PdfArray<PdfObjectReference> {
         return new PdfArray(items.map((item) => item.reference))
     }
 

@@ -376,6 +376,96 @@ exports[`PDF 1.3 acceptance tests > 1.3-basic.pdf 1`] = `
     {
       "content": {
         "entries": {
+          "ClassMap": {
+            "generationNumber": 0,
+            "objectNumber": 12,
+            "type": "reference",
+          },
+          "K": {
+            "generationNumber": 0,
+            "objectNumber": 13,
+            "type": "reference",
+          },
+          "Type": {
+            "type": "name",
+            "value": "StructTreeRoot",
+          },
+        },
+        "type": "dictionary",
+      },
+      "generationNumber": 0,
+      "objectNumber": 11,
+      "type": "indirect-object",
+    },
+    {
+      "content": {
+        "entries": {
+          "SpdrArt": {
+            "entries": {
+              "O": {
+                "type": "name",
+                "value": "WebCapture",
+              },
+            },
+            "type": "dictionary",
+          },
+        },
+        "type": "dictionary",
+      },
+      "generationNumber": 0,
+      "objectNumber": 12,
+      "type": "indirect-object",
+    },
+    {
+      "content": {
+        "entries": {
+          "K": {
+            "generationNumber": 0,
+            "objectNumber": 14,
+            "type": "reference",
+          },
+          "P": {
+            "generationNumber": 0,
+            "objectNumber": 11,
+            "type": "reference",
+          },
+          "S": {
+            "type": "name",
+            "value": "Document",
+          },
+        },
+        "type": "dictionary",
+      },
+      "generationNumber": 0,
+      "objectNumber": 13,
+      "type": "indirect-object",
+    },
+    {
+      "content": {
+        "entries": {
+          "C": {
+            "type": "name",
+            "value": "SpdrArt",
+          },
+          "P": {
+            "generationNumber": 0,
+            "objectNumber": 13,
+            "type": "reference",
+          },
+          "S": {
+            "type": "name",
+            "value": "Article",
+          },
+        },
+        "type": "dictionary",
+      },
+      "generationNumber": 0,
+      "objectNumber": 14,
+      "type": "indirect-object",
+    },
+    {
+      "content": {
+        "entries": {
           "Count": {
             "type": "number",
             "value": 1,
@@ -587,10 +677,6 @@ exports[`PDF 1.3 acceptance tests > 1.3-basic.pdf 1`] = `
       "generationNumber": 0,
       "objectNumber": 10,
       "type": "indirect-object",
-    },
-    {
-      "offset": 9772,
-      "type": "start-xref",
     },
   ],
   "type": "document",
@@ -917,6 +1003,96 @@ exports[`PDF 1.4 acceptance tests > 1.4-basic.pdf 1`] = `
     {
       "content": {
         "entries": {
+          "ClassMap": {
+            "generationNumber": 0,
+            "objectNumber": 12,
+            "type": "reference",
+          },
+          "K": {
+            "generationNumber": 0,
+            "objectNumber": 13,
+            "type": "reference",
+          },
+          "Type": {
+            "type": "name",
+            "value": "StructTreeRoot",
+          },
+        },
+        "type": "dictionary",
+      },
+      "generationNumber": 0,
+      "objectNumber": 11,
+      "type": "indirect-object",
+    },
+    {
+      "content": {
+        "entries": {
+          "SpdrArt": {
+            "entries": {
+              "O": {
+                "type": "name",
+                "value": "WebCapture",
+              },
+            },
+            "type": "dictionary",
+          },
+        },
+        "type": "dictionary",
+      },
+      "generationNumber": 0,
+      "objectNumber": 12,
+      "type": "indirect-object",
+    },
+    {
+      "content": {
+        "entries": {
+          "K": {
+            "generationNumber": 0,
+            "objectNumber": 14,
+            "type": "reference",
+          },
+          "P": {
+            "generationNumber": 0,
+            "objectNumber": 11,
+            "type": "reference",
+          },
+          "S": {
+            "type": "name",
+            "value": "Document",
+          },
+        },
+        "type": "dictionary",
+      },
+      "generationNumber": 0,
+      "objectNumber": 13,
+      "type": "indirect-object",
+    },
+    {
+      "content": {
+        "entries": {
+          "C": {
+            "type": "name",
+            "value": "SpdrArt",
+          },
+          "P": {
+            "generationNumber": 0,
+            "objectNumber": 13,
+            "type": "reference",
+          },
+          "S": {
+            "type": "name",
+            "value": "Article",
+          },
+        },
+        "type": "dictionary",
+      },
+      "generationNumber": 0,
+      "objectNumber": 14,
+      "type": "indirect-object",
+    },
+    {
+      "content": {
+        "entries": {
           "Count": {
             "type": "number",
             "value": 1,
@@ -1155,10 +1331,6 @@ exports[`PDF 1.4 acceptance tests > 1.4-basic.pdf 1`] = `
       "objectNumber": 10,
       "type": "indirect-object",
     },
-    {
-      "offset": 116,
-      "type": "start-xref",
-    },
   ],
   "type": "document",
 }
@@ -1216,23 +1388,23 @@ exports[`PDF 1.4 acceptance tests > 1.4-basic-aes-128.pdf 1`] = `
         "entries": {
           "CreationDate": {
             "type": "hexadecimal",
-            "value": "63636231303135626663646430353939393539663739643664616633353063663636353931663565326435393534",
+            "value": "34343341333233303331333433303333333033343332333133353336333433353242333033313237333033303237",
           },
           "Creator": {
             "type": "hexadecimal",
-            "value": "633965663563303961386339373463396437633432393836396265353535636136333539",
+            "value": "343136343646363236353230343136333732364636323631373432303331333032453330",
           },
           "ModDate": {
             "type": "hexadecimal",
-            "value": "63636231303135626663646430353939393539663739643564666634353163393636353931663565326435393534",
+            "value": "34343341333233303331333433303333333033343332333233303331333533333242333033313237333033303237",
           },
           "Producer": {
             "type": "hexadecimal",
-            "value": "633965383431303461663838343138616632636532396337616361343134386533383162346235393263353935643066",
+            "value": "343136333732364636323631373432303537363536323230343336313730373437353732363532303331333032453330",
           },
           "Title": {
             "type": "hexadecimal",
-            "value": "646265613565316261313863313565626336643932343835386562313434636636333131306535313464326433353166363466666434373531303265353534363361373963666262",
+            "value": "353336313644373036433635323034313633373236463632363137343230333532453738323032383530343434363230353636353732373336393646364532303331324533343239",
           },
         },
         "type": "dictionary",
@@ -1518,7 +1690,7 @@ exports[`PDF 1.4 acceptance tests > 1.4-basic-aes-128.pdf 1`] = `
           },
           "Title": {
             "type": "hexadecimal",
-            "value": "3862623730626335353861326565396262383333",
+            "value": "3432364336313645364232303530363136373635",
           },
         },
         "type": "dictionary",
@@ -1788,10 +1960,6 @@ exports[`PDF 1.4 acceptance tests > 1.4-basic-aes-128.pdf 1`] = `
       "objectNumber": 20,
       "type": "indirect-object",
     },
-    {
-      "offset": 2317,
-      "type": "start-xref",
-    },
   ],
   "type": "document",
 }
@@ -1867,23 +2035,23 @@ exports[`PDF 1.4 acceptance tests > 1.4-basic-aes-256.pdf 1`] = `
         "entries": {
           "CreationDate": {
             "type": "hexadecimal",
-            "value": "613061333162633266333763323661646161653662363933633531666561356335616465323539613733333962363139653063336135653162376235646137656434653131346131643330306333646364336436326436303832393066613933",
+            "value": "34343341333233303331333433303333333033343332333133353336333433353242333033313237333033303237",
           },
           "Creator": {
             "type": "hexadecimal",
-            "value": "353833623130376431346534353737336235373165353639626434383561633438383139393738373264366363616634313662663966303361666132653365363766643838313636323835363530383632663865653162356333393531643061",
+            "value": "343136343646363236353230343136333732364636323631373432303331333032453330",
           },
           "ModDate": {
             "type": "hexadecimal",
-            "value": "343437323366626263653031316432643663643861303937356164343137646138363036643339333635353465653630373037346332316133666532396436663830363939636437643563353265343537613963313531656664363761356430",
+            "value": "34343341333233303331333433303333333033343332333233303331333533333242333033313237333033303237",
           },
           "Producer": {
             "type": "hexadecimal",
-            "value": "333430306464626562623533633562643131373066303863343038303239303962396661623161353733383233666263633831373631666536666466353766363662303331646664663438366239343538646261616234386465316238323934",
+            "value": "343136333732364636323631373432303537363536323230343336313730373437353732363532303331333032453330",
           },
           "Title": {
             "type": "hexadecimal",
-            "value": "3134666538373165333838333461323733363365613463646261623134666663626332663435656363656533623230306634386139613863326633616438393030633465366564663062386462366332333566613033363638646463613635623135653862363830343131663930633833346466313034323263663762373435",
+            "value": "353336313644373036433635323034313633373236463632363137343230333532453738323032383530343434363230353636353732373336393646364532303331324533343239",
           },
         },
         "type": "dictionary",
@@ -2169,7 +2337,7 @@ exports[`PDF 1.4 acceptance tests > 1.4-basic-aes-256.pdf 1`] = `
           },
           "Title": {
             "type": "hexadecimal",
-            "value": "35316631646164303561313038343039636631623937366461623137383065303163376430343562653730376465306330623166313933343363623532643563",
+            "value": "3432364336313645364232303530363136373635",
           },
         },
         "type": "dictionary",
@@ -2481,10 +2649,6 @@ exports[`PDF 1.4 acceptance tests > 1.4-basic-aes-256.pdf 1`] = `
       "objectNumber": 20,
       "type": "indirect-object",
     },
-    {
-      "offset": 3104,
-      "type": "start-xref",
-    },
   ],
   "type": "document",
 }
@@ -2542,23 +2706,23 @@ exports[`PDF 1.4 acceptance tests > 1.4-basic-rc4-40.pdf 1`] = `
         "entries": {
           "CreationDate": {
             "type": "hexadecimal",
-            "value": "33343261633261346664373237313636633664376363646533383661306631333264653839613131616530356239",
+            "value": "34343341333233303331333433303333333033343332333133353336333433353242333033313237333033303237",
           },
           "Creator": {
             "type": "hexadecimal",
-            "value": "333137343966663661393636303033363834386339633865373937633061313632386538",
+            "value": "343136343646363236353230343136333732364636323631373432303331333032453330",
           },
           "ModDate": {
             "type": "hexadecimal",
-            "value": "33343261633261346664373237313636633664376363646433643664306531353264653839613131616530356239",
+            "value": "34343341333233303331333433303333333033343332333233303331333533333242333033313237333033303237",
           },
           "Producer": {
             "type": "hexadecimal",
-            "value": "333137333832666261653237333537356131383639636366346533643462353237336161636531366166303562303238",
+            "value": "343136333732364636323631373432303537363536323230343336313730373437353732363532303331333032453330",
           },
           "Title": {
             "type": "hexadecimal",
-            "value": "323337313964653461303233363131343935393139313864366332383162313332386130386231656365373164383338363634636461313762666436646165306533373364613762",
+            "value": "353336313644373036433635323034313633373236463632363137343230333532453738323032383530343434363230353636353732373336393646364532303331324533343239",
           },
         },
         "type": "dictionary",
@@ -2844,7 +3008,7 @@ exports[`PDF 1.4 acceptance tests > 1.4-basic-rc4-40.pdf 1`] = `
           },
           "Title": {
             "type": "hexadecimal",
-            "value": "6535653931616334326535346232643031633463",
+            "value": "3432364336313645364232303530363136373635",
           },
         },
         "type": "dictionary",
@@ -3114,10 +3278,6 @@ exports[`PDF 1.4 acceptance tests > 1.4-basic-rc4-40.pdf 1`] = `
       "objectNumber": 20,
       "type": "indirect-object",
     },
-    {
-      "offset": 2316,
-      "type": "start-xref",
-    },
   ],
   "type": "document",
 }
@@ -3175,23 +3335,23 @@ exports[`PDF 1.4 acceptance tests > 1.4-basic-rc4-128.pdf 1`] = `
         "entries": {
           "CreationDate": {
             "type": "hexadecimal",
-            "value": "63636231303135626663646430353939393539663739643664616633353063663636353931663565326435393534",
+            "value": "34343341333233303331333433303333333033343332333133353336333433353242333033313237333033303237",
           },
           "Creator": {
             "type": "hexadecimal",
-            "value": "633965663563303961386339373463396437633432393836396265353535636136333539",
+            "value": "343136343646363236353230343136333732364636323631373432303331333032453330",
           },
           "ModDate": {
             "type": "hexadecimal",
-            "value": "63636231303135626663646430353939393539663739643564666634353163393636353931663565326435393534",
+            "value": "34343341333233303331333433303333333033343332333233303331333533333242333033313237333033303237",
           },
           "Producer": {
             "type": "hexadecimal",
-            "value": "633965383431303461663838343138616632636532396337616361343134386533383162346235393263353935643066",
+            "value": "343136333732364636323631373432303537363536323230343336313730373437353732363532303331333032453330",
           },
           "Title": {
             "type": "hexadecimal",
-            "value": "646265613565316261313863313565626336643932343835386562313434636636333131306535313464326433353166363466666434373531303265353534363361373963666262",
+            "value": "353336313644373036433635323034313633373236463632363137343230333532453738323032383530343434363230353636353732373336393646364532303331324533343239",
           },
         },
         "type": "dictionary",
@@ -3477,7 +3637,7 @@ exports[`PDF 1.4 acceptance tests > 1.4-basic-rc4-128.pdf 1`] = `
           },
           "Title": {
             "type": "hexadecimal",
-            "value": "3862623730626335353861326565396262383333",
+            "value": "3432364336313645364232303530363136373635",
           },
         },
         "type": "dictionary",
@@ -3746,10 +3906,6 @@ exports[`PDF 1.4 acceptance tests > 1.4-basic-rc4-128.pdf 1`] = `
       "generationNumber": 0,
       "objectNumber": 20,
       "type": "indirect-object",
-    },
-    {
-      "offset": 2317,
-      "type": "start-xref",
     },
   ],
   "type": "document",
@@ -4650,10 +4806,6 @@ exports[`PDF 1.5 acceptance tests > 1.5-basic.pdf 1`] = `
       "objectNumber": 18,
       "type": "indirect-object",
     },
-    {
-      "offset": 116,
-      "type": "start-xref",
-    },
   ],
   "type": "document",
 }
@@ -5552,10 +5704,6 @@ exports[`PDF 1.6 acceptance tests > 1.6-basic.pdf 1`] = `
       "generationNumber": 0,
       "objectNumber": 18,
       "type": "indirect-object",
-    },
-    {
-      "offset": 116,
-      "type": "start-xref",
     },
   ],
   "type": "document",
@@ -6456,10 +6604,6 @@ exports[`PDF 1.7 acceptance tests > 1.7-basic.pdf 1`] = `
       "objectNumber": 18,
       "type": "indirect-object",
     },
-    {
-      "offset": 116,
-      "type": "start-xref",
-    },
   ],
   "type": "document",
 }
@@ -6702,10 +6846,6 @@ exports[`PDF 2.0 acceptance tests > 2.0-basic.pdf 1`] = `
       "objectNumber": 7,
       "type": "indirect-object",
     },
-    {
-      "offset": 736,
-      "type": "start-xref",
-    },
   ],
   "type": "document",
 }
@@ -6747,7 +6887,7 @@ exports[`PDF 2.0 acceptance tests > 2.0-basic-aes-128.pdf 1`] = `
           },
           "Producer": {
             "type": "hexadecimal",
-            "value": "336637646437353362666337",
+            "value": "353037393530343434363332",
           },
         },
         "type": "dictionary",
@@ -6977,10 +7117,6 @@ exports[`PDF 2.0 acceptance tests > 2.0-basic-aes-128.pdf 1`] = `
       "objectNumber": 8,
       "type": "indirect-object",
     },
-    {
-      "offset": 905,
-      "type": "start-xref",
-    },
   ],
   "type": "document",
 }
@@ -7022,7 +7158,7 @@ exports[`PDF 2.0 acceptance tests > 2.0-basic-aes-256.pdf 1`] = `
           },
           "Producer": {
             "type": "hexadecimal",
-            "value": "32346534326139316462623630303730386433643333356136363264363636353438373430386634373566343863396163643038636361613461393032333164",
+            "value": "353037393530343434363332",
           },
         },
         "type": "dictionary",
@@ -7294,10 +7430,6 @@ exports[`PDF 2.0 acceptance tests > 2.0-basic-aes-256.pdf 1`] = `
       "objectNumber": 8,
       "type": "indirect-object",
     },
-    {
-      "offset": 1326,
-      "type": "start-xref",
-    },
   ],
   "type": "document",
 }
@@ -7339,7 +7471,7 @@ exports[`PDF 2.0 acceptance tests > 2.0-basic-rc4-40.pdf 1`] = `
           },
           "Producer": {
             "type": "hexadecimal",
-            "value": "613165353637636631633836",
+            "value": "353037393530343434363332",
           },
         },
         "type": "dictionary",
@@ -7569,10 +7701,6 @@ exports[`PDF 2.0 acceptance tests > 2.0-basic-rc4-40.pdf 1`] = `
       "objectNumber": 8,
       "type": "indirect-object",
     },
-    {
-      "offset": 904,
-      "type": "start-xref",
-    },
   ],
   "type": "document",
 }
@@ -7614,7 +7742,7 @@ exports[`PDF 2.0 acceptance tests > 2.0-basic-rc4-128.pdf 1`] = `
           },
           "Producer": {
             "type": "hexadecimal",
-            "value": "386135356434356161666630",
+            "value": "353037393530343434363332",
           },
         },
         "type": "dictionary",
@@ -7843,10 +7971,6 @@ exports[`PDF 2.0 acceptance tests > 2.0-basic-rc4-128.pdf 1`] = `
       "generationNumber": 0,
       "objectNumber": 8,
       "type": "indirect-object",
-    },
-    {
-      "offset": 905,
-      "type": "start-xref",
     },
   ],
   "type": "document",

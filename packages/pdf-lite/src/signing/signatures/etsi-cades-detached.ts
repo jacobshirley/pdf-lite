@@ -59,7 +59,7 @@ export class PdfEtsiCadesDetachedSignatureObject extends PdfSignatureObject {
 
     signingInfo?: SigningInfo
 
-    cloneImpl(): this {
+    override clone(): this {
         const clone = new PdfEtsiCadesDetachedSignatureObject(this)
         if (this.signingInfo) {
             clone.signingInfo = { ...this.signingInfo }

@@ -1,3 +1,4 @@
+import { PdfWrapper } from '../../core/objects/pdf-wrapper.js'
 import { PdfFormField } from './pdf-form-field.js'
 import { PdfAppearanceStream } from '../../graphics/pdf-appearance-stream.js'
 import { PdfSignatureObject } from '../../signing/signatures/index.js'
@@ -54,7 +55,9 @@ export class PdfSignatureFormField extends PdfFormField {
     /**
      * Attach a signature by indirect reference. Pass `null` to detach.
      */
-    set signature(signature: PdfIndirectObject | null | undefined) {
+    set signature(
+        signature: PdfIndirectObject | PdfWrapper<any> | null | undefined,
+    ) {
         if (signature === null || signature === undefined) {
             this.content.delete('V')
             return

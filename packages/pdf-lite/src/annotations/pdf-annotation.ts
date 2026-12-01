@@ -1,3 +1,4 @@
+import { PdfWrapper, wrap, unwrap } from '../core/objects/pdf-wrapper.js'
 import { PdfDictionary } from '../core/objects/pdf-dictionary.js'
 import { PdfIndirectObject } from '../core/objects/pdf-indirect-object.js'
 import { PdfObjectReference } from '../core/objects/pdf-object-reference.js'
@@ -17,7 +18,7 @@ export type PdfAppearanceStreamDictionary = PdfDictionary<{
 /**
  * Base class for all PDF annotations.
  */
-export class PdfAnnotation extends PdfIndirectObject<
+export class PdfAnnotation extends PdfWrapper<
     PdfDictionary<{
         Type: PdfName
         Subtype: PdfName
@@ -38,7 +39,7 @@ export class PdfAnnotation extends PdfIndirectObject<
         AP?: PdfAppearanceStreamDictionary | PdfObjectReference
         BS?: PdfDictionary
         P?: PdfObjectReference
-        Parent?: PdfObjectReference<PdfPage>
+        Parent?: PdfObjectReference
         A?: PdfDictionary<{
             Type?: PdfName
             S?: PdfName
@@ -61,24 +62,27 @@ export class PdfAnnotation extends PdfIndirectObject<
         }>
     }>
 > {
-    private _annotationFlags?: PdfAnnotationFlags
-
+    /**
+     * A view of /F. Reading flags never edits the dictionary; changing a
+     * flag writes the new value back to /F.
+     */
     private get flags_(): PdfAnnotationFlags {
-        if (!this._annotationFlags) {
-            const flagValue = this.content.get('F')?.as(PdfNumber)?.value ?? 0
-            this._annotationFlags = new PdfAnnotationFlags(flagValue)
-            this.content.set('F', this._annotationFlags)
-        }
-        return this._annotationFlags
+        const current = this.content.get('F')
+        if (current instanceof PdfAnnotationFlags) return current
+        const flags = new PdfAnnotationFlags(current?.as(PdfNumber)?.value ?? 0)
+        flags.onFlagsChange = (f) => this.content.set('F', f)
+        return flags
     }
 
-    constructor(options?: { other?: PdfIndirectObject }) {
+    constructor(options?: { other?: PdfIndirectObject | PdfWrapper<any> }) {
         super(
             options?.other ??
                 new PdfIndirectObject({ content: new PdfDictionary() }),
         )
-        // Eagerly initialize when constructed normally
-        this.flags_
+        // A brand-new annotation starts with explicit (empty) flags.
+        if (!options?.other) {
+            this.content.set('F', new PdfAnnotationFlags(0))
+        }
     }
 
     get rect(): [number, number, number, number] | null {

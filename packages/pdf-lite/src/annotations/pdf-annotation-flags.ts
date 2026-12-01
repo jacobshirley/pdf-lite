@@ -15,7 +15,11 @@ export class PdfAnnotationFlags extends PdfNumber {
 
     set annotationFlags(flags: number) {
         this.value = flags
+        this.onFlagsChange?.(this)
     }
+
+    /** Called after any flag changes (used to write the value back to /F). */
+    onFlagsChange?: (flags: PdfAnnotationFlags) => void
 
     get invisible(): boolean {
         return (this.annotationFlags & 1) !== 0

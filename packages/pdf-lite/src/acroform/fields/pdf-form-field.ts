@@ -1,3 +1,4 @@
+import { PdfWrapper, wrap } from '../../core/objects/pdf-wrapper.js'
 import { PdfDictionary } from '../../core/objects/pdf-dictionary.js'
 import { PdfArray } from '../../core/objects/pdf-array.js'
 import { PdfString } from '../../core/objects/pdf-string.js'
@@ -35,10 +36,14 @@ export abstract class PdfFormField extends PdfWidgetAnnotation {
 
     /** @internal */
     _form?: PdfAcroForm
-    constructor(other?: PdfIndirectObject | { form?: PdfAcroForm }) {
-        super(other instanceof PdfIndirectObject ? { other } : undefined)
-        if (other && !(other instanceof PdfIndirectObject)) {
-            this._form = other.form
+    constructor(
+        other?: PdfIndirectObject | PdfWrapper<any> | { form?: PdfAcroForm },
+    ) {
+        const isRaw =
+            other instanceof PdfIndirectObject || other instanceof PdfWrapper
+        super(isRaw ? { other } : undefined)
+        if (other && !isRaw) {
+            this._form = (other as { form?: PdfAcroForm }).form
         }
     }
 
@@ -47,7 +52,7 @@ export abstract class PdfFormField extends PdfWidgetAnnotation {
     }
 
     static getFieldType(
-        other: PdfIndirectObject,
+        other: PdfIndirectObject | PdfWrapper<any>,
     ): 'Btn' | 'Sig' | 'Tx' | 'Ch' | null {
         if (!(other.content instanceof PdfDictionary)) return null
         const ft = other.content.get('FT')?.as(PdfName)?.value
@@ -73,12 +78,12 @@ export abstract class PdfFormField extends PdfWidgetAnnotation {
 
         if (!cls) {
             if (PdfFormField._fallbackCtor) {
-                return other.becomes(PdfFormField._fallbackCtor)
+                return wrap(other, PdfFormField._fallbackCtor)
             }
             throw new Error(`Unsupported form field type: ${ft ?? 'unknown'}`)
         }
 
-        return other.becomes(cls)
+        return wrap(other, cls)
     }
 
     get parent(): PdfFormField | undefined {
@@ -88,7 +93,9 @@ export abstract class PdfFormField extends PdfWidgetAnnotation {
         return PdfFormField.create(resolved)
     }
 
-    set parent(field: PdfFormField | PdfIndirectObject | undefined) {
+    set parent(
+        field: PdfFormField | PdfIndirectObject | PdfWrapper<any> | undefined,
+    ) {
         if (!field) {
             this.content.delete('Parent')
             return
@@ -107,7 +114,7 @@ export abstract class PdfFormField extends PdfWidgetAnnotation {
             const alreadyPresent = annots.items.some((r) => {
                 if (!(r instanceof PdfObjectReference)) return false
                 try {
-                    return r.resolve() === widget
+                    return widget.is(r.resolve())
                 } catch {
                     return false
                 }
@@ -155,7 +162,7 @@ export abstract class PdfFormField extends PdfWidgetAnnotation {
             if (fontEntry instanceof PdfObjectReference) {
                 const resolved = fontEntry.resolve()
                 if (resolved?.content instanceof PdfDictionary) {
-                    const font = resolved.becomes(PdfFont)
+                    const font = wrap(resolved, PdfFont)
                     font.resourceName = fontName
                     return font
                 }
@@ -381,8 +388,8 @@ export abstract class PdfFormField extends PdfWidgetAnnotation {
     }
 
     updateAppearance(cache: Set<PdfIndirectObject> = new Set()): void {
-        if (cache.has(this)) return
-        cache.add(this)
+        if (cache.has(this.raw)) return
+        cache.add(this.raw)
 
         if (this.defaultGenerateAppearance) {
             this.generateAppearance()
@@ -778,7 +785,7 @@ export abstract class PdfFormField extends PdfWidgetAnnotation {
         const aaDict = this._resolveActionDict('AA')
         if (!aaDict) return null
 
-        return aaDict.becomes(PdfFieldActions, {
+        return new PdfFieldActions(aaDict, {
             activateDict: this._resolveActionDict('A'),
             engine: this._form?.jsEngine,
         })
@@ -787,7 +794,7 @@ export abstract class PdfFormField extends PdfWidgetAnnotation {
     get activateAction(): PdfJavaScriptAction | null {
         const aDict = this._resolveActionDict('A')
         if (!aDict) return null
-        return aDict.becomes(PdfJavaScriptAction, {
+        return new PdfJavaScriptAction(aDict, {
             engine: this._form?.jsEngine,
         })
     }
@@ -801,12 +808,16 @@ export abstract class PdfFormField extends PdfWidgetAnnotation {
     set appearanceStream(
         stream:
             | PdfIndirectObject
+            | PdfWrapper<any>
             | {
-                  [key: string]: PdfIndirectObject
+                  [key: string]: PdfIndirectObject | PdfWrapper<any>
               },
     ) {
         this.appearanceStreamDict ||= new PdfDictionary()
-        if (stream instanceof PdfIndirectObject) {
+        if (
+            stream instanceof PdfIndirectObject ||
+            stream instanceof PdfWrapper
+        ) {
             this.appearanceStreamDict.set('N', stream.reference)
         } else {
             const dict = new PdfDictionary()
@@ -820,12 +831,16 @@ export abstract class PdfFormField extends PdfWidgetAnnotation {
     set downAppearanceStream(
         stream:
             | PdfIndirectObject
+            | PdfWrapper<any>
             | {
-                  [key: string]: PdfIndirectObject
+                  [key: string]: PdfIndirectObject | PdfWrapper<any>
               },
     ) {
         this.appearanceStreamDict ||= new PdfDictionary()
-        if (stream instanceof PdfIndirectObject) {
+        if (
+            stream instanceof PdfIndirectObject ||
+            stream instanceof PdfWrapper
+        ) {
             this.appearanceStreamDict.set('D', stream.reference)
         } else {
             const dict = new PdfDictionary()
@@ -941,7 +956,7 @@ export abstract class PdfFormField extends PdfWidgetAnnotation {
             annots.items = annots.items.filter((r) => {
                 if (!(r instanceof PdfObjectReference)) return true
                 try {
-                    return r.resolve() !== this
+                    return !this.is(r.resolve())
                 } catch {
                     return true
                 }
@@ -974,7 +989,7 @@ export abstract class PdfFormField extends PdfWidgetAnnotation {
                 childAnnots.items = childAnnots.items.filter((r) => {
                     if (!(r instanceof PdfObjectReference)) return true
                     try {
-                        return r.resolve() !== child
+                        return !child.is(r.resolve())
                     } catch {
                         return true
                     }
@@ -986,7 +1001,7 @@ export abstract class PdfFormField extends PdfWidgetAnnotation {
             child.content.delete('AS')
 
             // CRITICAL: Add the child widget object itself to the deletion set
-            toBeDeleted.add(child)
+            toBeDeleted.add(child.raw)
         }
 
         // Clear appearance streams and values to prevent ghosting in PDF viewers
@@ -1000,7 +1015,7 @@ export abstract class PdfFormField extends PdfWidgetAnnotation {
 
         // Clean up from parent/children relationships
         if (parent) {
-            parent.children = parent.children.filter((child) => child !== this)
+            parent.children = parent.children.filter((child) => !child.is(this))
         }
         for (const child of this.children) {
             child.content.delete('Parent')

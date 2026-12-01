@@ -1,3 +1,4 @@
+import { PdfWrapper, wrap, unwrap } from '../core/objects/pdf-wrapper.js'
 import { PdfDictionary } from '../core/objects/pdf-dictionary.js'
 import { PdfArray } from '../core/objects/pdf-array.js'
 import { PdfObjectReference } from '../core/objects/pdf-object-reference.js'
@@ -28,7 +29,7 @@ type PdfPageDictionary = PdfDictionary<{
     Annots?: PdfArray<PdfObjectReference> | PdfObjectReference
 }>
 
-export class PdfPage extends PdfIndirectObject<PdfPageDictionary> {
+export class PdfPage extends PdfWrapper<PdfPageDictionary> {
     constructor(options?: PdfIndirectObject) {
         super(
             options ??
@@ -163,7 +164,9 @@ export class PdfPage extends PdfIndirectObject<PdfPageDictionary> {
         } else {
             this.content.set(
                 'Contents',
-                value instanceof PdfIndirectObject ? value.reference : value,
+                value instanceof PdfContents
+                    ? PdfArray.refs(value.streams)
+                    : value,
             )
         }
     }
@@ -297,7 +300,7 @@ export class PdfPage extends PdfIndirectObject<PdfPageDictionary> {
     }
 
     get contentStreams(): PdfContentStreamObject[] {
-        return this.contents.content.items
+        return this.contents.streams
     }
 
     get rawTextBlocks(): TextBlock[] {

@@ -1,3 +1,4 @@
+import { PdfWrapper } from '../core/objects/pdf-wrapper.js'
 import { PdfDictionary } from '../core/objects/pdf-dictionary.js'
 import { PdfArray } from '../core/objects/pdf-array.js'
 import { PdfName } from '../core/objects/pdf-name.js'
@@ -79,14 +80,26 @@ interface ButtonFieldOptions {
  * concatenation on the caller side).
  */
 export class PdfAppearanceStream extends PdfContentStreamObject {
-    constructor(options: {
-        x?: number
-        y?: number
-        width?: number
-        height?: number
-        contentStream?: string
-        resources?: PdfDictionary
-    }) {
+    constructor(
+        options:
+            | PdfIndirectObject
+            | PdfWrapper<any>
+            | {
+                  x?: number
+                  y?: number
+                  width?: number
+                  height?: number
+                  contentStream?: string
+                  resources?: PdfDictionary
+              },
+    ) {
+        if (
+            options instanceof PdfIndirectObject ||
+            options instanceof PdfWrapper
+        ) {
+            super(options)
+            return
+        }
         const appearanceDict = new PdfDictionary()
         appearanceDict.set('Type', new PdfName('XObject'))
         appearanceDict.set('Subtype', new PdfName('Form'))

@@ -6,20 +6,24 @@ import { PdfName } from '../../core/objects/pdf-name.js'
 import { bytesToString } from '../../utils/bytesToString.js'
 import type { PdfJsEngine, PdfJsEvent } from './pdf-js-engine.js'
 
-export class PdfJavaScriptAction extends PdfDictionary<{
-    S?: PdfName
-    JS?: PdfString | PdfStream | PdfObjectReference
-}> {
+/**
+ * View over a JavaScript action dictionary (/S /JavaScript /JS ...). Reads
+ * and writes go straight to `dict`, which stays the object in the PDF.
+ */
+export class PdfJavaScriptAction {
+    readonly dict: PdfDictionary<{
+        S?: PdfName
+        JS?: PdfString | PdfStream | PdfObjectReference
+    }>
     engine?: PdfJsEngine
 
     constructor(dict: PdfDictionary, options?: { engine?: PdfJsEngine }) {
-        super()
-        this.copyFrom(dict)
+        this.dict = dict as PdfJavaScriptAction['dict']
         this.engine = options?.engine
     }
 
     get code(): string | null {
-        const js = this.get('JS')
+        const js = this.dict.get('JS')
         if (js instanceof PdfString) {
             return js.value
         }

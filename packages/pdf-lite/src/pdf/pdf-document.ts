@@ -1,3 +1,4 @@
+import { bytesToString } from '../utils/bytesToString.js'
 import { PdfObject } from '../core/objects/pdf-object.js'
 import {
     PdfSecurityHandler,
@@ -42,6 +43,7 @@ import { PdfAcroForm } from '../acroform/pdf-acro-form.js'
 import { PdfPages } from './pdf-pages.js'
 import { PdfObjectStream } from '../index.js'
 import { PdfObjectManager } from './pdf-object-manager.js'
+import { PdfWrapper, wrap } from '../core/objects/pdf-wrapper.js'
 
 /**
  * Represents a PDF document with support for reading, writing, and modifying PDF files.
@@ -60,7 +62,7 @@ import { PdfObjectManager } from './pdf-object-manager.js'
  * await document.commit()
  * ```
  */
-export class PdfDocument extends PdfObject {
+export class PdfDocument {
     objectManager: PdfObjectManager
     /** Signer instance for digital signature operations */
     signer: PdfSigner
@@ -69,7 +71,11 @@ export class PdfDocument extends PdfObject {
     /** Security handler for encryption/decryption operations */
     securityHandler?: PdfSecurityHandler
     /** Whether the document is currently in incremental mode (appending changes as a new revision) */
-    private incremental: boolean = false
+    /**
+     * Write mode for toBytes(): undefined/true appends a revision, false
+     * rewrites the whole file.
+     */
+    private incremental?: boolean
 
     private originalSecurityHandler?: PdfSecurityHandler
 
@@ -96,10 +102,15 @@ export class PdfDocument extends PdfObject {
         securityHandler?: PdfSecurityHandler
         signer?: PdfSigner
     }) {
-        super()
-
         this.objectManager =
             options?.objectManager ?? new PdfObjectManager(new Uint8Array())
+        if (!options?.objectManager || options.version) {
+            const version = options?.version ?? '2.0'
+            this.header =
+                version instanceof PdfComment
+                    ? version
+                    : PdfComment.versionComment(version)
+        }
 
         this.signer = options?.signer ?? new PdfSigner({ document: this })
 
@@ -127,7 +138,7 @@ export class PdfDocument extends PdfObject {
         if (!acroFormEntry) return null
         const acroFormRef = acroFormEntry.as(PdfObjectReference)?.resolve()
         if (!acroFormRef) return null
-        return acroFormRef.becomes(PdfAcroForm)
+        return wrap(acroFormRef, PdfAcroForm)
     }
 
     get pages(): PdfPages {
@@ -135,7 +146,7 @@ export class PdfDocument extends PdfObject {
         const pagesEntry = root.content.get('Pages')
         if (pagesEntry) {
             const pagesRef = pagesEntry.as(PdfObjectReference)?.resolve()
-            if (pagesRef) return pagesRef.becomes(PdfPages)
+            if (pagesRef) return wrap(pagesRef, PdfPages)
         }
 
         const pages = new PdfPages()
@@ -145,7 +156,7 @@ export class PdfDocument extends PdfObject {
     }
 
     get header(): PdfComment | undefined {
-        return this.objectManager.getObjectAtOffset(0)?.as(PdfComment)
+        return this.objectManager.header
     }
 
     set header(comment: PdfComment | undefined) {
@@ -211,6 +222,10 @@ export class PdfDocument extends PdfObject {
             }
         }
 
+        if (options?.incremental === false) {
+            this.setIncremental(false)
+        }
+
         if (options?.incremental) {
             // Lock revisions first to preserve the original bytes
             // (including encrypted data) via cached tokens.
@@ -242,7 +257,13 @@ export class PdfDocument extends PdfObject {
 
         // Propagate the initialized security handler to the object manager
         // so lazy-parsed objects are automatically decrypted on access.
-        this.objectManager.securityHandler = this.securityHandler
+        // A file that is already encrypted keeps its existing /Encrypt
+        // dictionary; only a newly-encrypted file needs one written.
+        if (this.encryptionDictionary) {
+            this.objectManager.useSecurityHandler(this.securityHandler)
+        } else {
+            this.objectManager.securityHandler = this.securityHandler
+        }
 
         return this
     }
@@ -336,7 +357,7 @@ export class PdfDocument extends PdfObject {
      *
      * @param objects - PDF objects to add to the document
      */
-    add(...objects: PdfObject[]): void {
+    add(...objects: (PdfObject | PdfWrapper<any>)[]): void {
         this.objectManager.append(...objects)
     }
 
@@ -412,7 +433,7 @@ export class PdfDocument extends PdfObject {
      *
      * @returns A readonly array of all PDF objects
      */
-    get objects(): ReadonlyArray<PdfObject> {
+    get objects(): ReadonlyArray<PdfIndirectObject> {
         return this.objectManager.getObjects()
     }
 
@@ -579,6 +600,7 @@ export class PdfDocument extends PdfObject {
 
         this._finalized = true
 
+        await this.encrypt()
         await this.sign()
     }
 
@@ -593,7 +615,10 @@ export class PdfDocument extends PdfObject {
 
         await this.securityHandler.initHandler?.()
 
-        //TODO: objectManager.removeEncryption()
+        this.objectManager.removeEncryption()
+        this.securityHandler = undefined
+        this.originalSecurityHandler = undefined
+        this.hasEncryptionDictionary = false
     }
 
     /**
@@ -607,7 +632,18 @@ export class PdfDocument extends PdfObject {
         }
 
         await this.securityHandler.initHandler?.()
-        // NO OP: object manager handles this
+        this.syncSecurityHandler()
+    }
+
+    /**
+     * Applies a security handler set on the document (via setPassword(),
+     * securityHandler = ..., etc.) to the object manager, which encrypts on
+     * write. Changing it on an existing file re-encrypts the whole file.
+     */
+    private syncSecurityHandler(): void {
+        if (this.securityHandler !== this.objectManager.securityHandler) {
+            this.objectManager.changeEncryption(this.securityHandler)
+        }
     }
 
     /**
@@ -668,7 +704,7 @@ export class PdfDocument extends PdfObject {
      *
      * @param obj - The PDF object to delete
      */
-    deleteObject(obj: PdfObject | undefined): void {
+    deleteObject(obj: PdfObject | PdfWrapper<any> | undefined): void {
         if (!obj) return
         this.objectManager.delete(obj)
     }
@@ -690,8 +726,7 @@ export class PdfDocument extends PdfObject {
      * @param value - True to enable incremental mode, false to disable. Defaults to true.
      */
     setIncremental(value: boolean = true): void {
-        //No op: currently only incremental mode is supported
-        //TODO: support non-incremental writes (i.e. full PDF rewrite)
+        this.incremental = value
     }
 
     /**
@@ -700,7 +735,7 @@ export class PdfDocument extends PdfObject {
      * @returns True if all revisions are locked for incremental updates
      */
     isIncremental(): boolean {
-        return this.incremental
+        return this.incremental !== false
     }
 
     tokensWithObjects(): {
@@ -708,10 +743,6 @@ export class PdfDocument extends PdfObject {
         object: PdfObject | undefined
     }[] {
         return this.objectManager.tokensWithObjects()
-    }
-
-    protected tokenize(): PdfToken[] {
-        return this.tokensWithObjects().map(({ token }) => token)
     }
 
     async sign() {
@@ -733,7 +764,10 @@ export class PdfDocument extends PdfObject {
      * @returns The PDF document as a Uint8Array
      */
     toBytes(): ByteArray {
-        return this.objectManager.toBytes()
+        this.syncSecurityHandler()
+        return this.objectManager.toBytes(
+            this.incremental === false ? 'rewrite' : 'append',
+        )
     }
 
     /**
@@ -741,12 +775,15 @@ export class PdfDocument extends PdfObject {
      *
      * @returns A cloned PdfDocument instance
      */
-    cloneImpl(): this {
+    /** An independent copy of the document, as currently written. */
+    clone(): PdfDocument {
         const bytes = this.toBytes()
         const cloned = new PdfDocument({
             securityHandler: this.securityHandler?.clone(),
-        }) as this
+        })
         cloned.objectManager = new PdfObjectManager(bytes)
+        // The bytes are already encrypted with this handler's key.
+        cloned.objectManager.useSecurityHandler(cloned.securityHandler)
         cloned.hasEncryptionDictionary = this.hasEncryptionDictionary
         return cloned
     }
@@ -775,8 +812,21 @@ export class PdfDocument extends PdfObject {
         return PdfReader.fromBytes(input, options)
     }
 
+    /** True if anything has been added, edited or deleted since the last write. */
     isModified(): boolean {
-        return super.isModified()
+        return this.objectManager.hasChanges()
+    }
+
+    /** The document's bytes as a (latin-1) string. */
+    toString(): string {
+        return bytesToString(this.toBytes())
+    }
+
+    /** The document's bytes, base64-encoded. */
+    toBase64(): string {
+        let binary = ''
+        for (const byte of this.toBytes()) binary += String.fromCharCode(byte)
+        return btoa(binary)
     }
 
     /**
@@ -796,7 +846,7 @@ export class PdfDocument extends PdfObject {
 export class PdfDocumentBatch {
     private _document: PdfDocument
     private _completed = false
-    private _addedObjects: PdfObject[] = []
+    private _addedObjects: (PdfObject | PdfWrapper<any>)[] = []
 
     /** @internal */
     constructor(document: PdfDocument) {
@@ -808,7 +858,7 @@ export class PdfDocumentBatch {
      *
      * @param objects - PDF objects to add
      */
-    add(...objects: PdfObject[]): this {
+    add(...objects: (PdfObject | PdfWrapper<any>)[]): this {
         if (this._completed) {
             throw new Error(
                 'Batch already completed (committed or rolled back)',

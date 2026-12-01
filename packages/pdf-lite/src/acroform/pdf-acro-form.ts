@@ -1,3 +1,4 @@
+import { PdfWrapper, wrap, unwrap } from '../core/objects/pdf-wrapper.js'
 import { PdfDictionary } from '../core/objects/pdf-dictionary.js'
 import { PdfArray } from '../core/objects/pdf-array.js'
 import { PdfString } from '../core/objects/pdf-string.js'
@@ -18,7 +19,7 @@ import type { PdfJsEngine, PdfJsEvent } from './js/pdf-js-engine.js'
 
 export class PdfAcroForm<
     T extends Record<string, string> = Record<string, string>,
-> extends PdfIndirectObject<
+> extends PdfWrapper<
     PdfDictionary<{
         Fields: PdfArray<PdfObjectReference> | PdfObjectReference
         NeedAppearances?: PdfBoolean
@@ -159,7 +160,7 @@ export class PdfAcroForm<
         const alreadyPresent = annots.items.some((r) => {
             if (!(r instanceof PdfObjectReference)) return false
             try {
-                return r.resolve() === field
+                return field.is(r.resolve())
             } catch {
                 return false
             }

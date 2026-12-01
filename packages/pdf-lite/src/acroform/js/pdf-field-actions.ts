@@ -3,7 +3,12 @@ import { PdfObjectReference } from '../../core/objects/pdf-object-reference.js'
 import { PdfJavaScriptAction } from './pdf-javascript-action.js'
 import type { PdfJsEngine } from './pdf-js-engine.js'
 
-export class PdfFieldActions extends PdfDictionary {
+/**
+ * View over a field's additional-actions (/AA) dictionary. Reads go
+ * straight to `dict`, which stays the object in the PDF.
+ */
+export class PdfFieldActions {
+    readonly dict: PdfDictionary
     private readonly activateDict?: PdfDictionary
     readonly engine?: PdfJsEngine
 
@@ -14,14 +19,13 @@ export class PdfFieldActions extends PdfDictionary {
             engine?: PdfJsEngine
         },
     ) {
-        super()
-        this.copyFrom(dict)
+        this.dict = dict
         this.activateDict = options?.activateDict
         this.engine = options?.engine
     }
 
     private _resolve(key: string): PdfJavaScriptAction | null {
-        const entry = this.get(key)
+        const entry = this.dict.get(key)
         if (!entry) return null
         let actionDict: PdfDictionary | undefined
         if (entry instanceof PdfObjectReference) {
@@ -33,9 +37,7 @@ export class PdfFieldActions extends PdfDictionary {
             actionDict = entry
         }
         if (!actionDict) return null
-        return actionDict.becomes(PdfJavaScriptAction, {
-            engine: this.engine,
-        })
+        return new PdfJavaScriptAction(actionDict, { engine: this.engine })
     }
 
     get keystroke(): PdfJavaScriptAction | null {
@@ -56,7 +58,7 @@ export class PdfFieldActions extends PdfDictionary {
 
     get activate(): PdfJavaScriptAction | null {
         if (!this.activateDict) return null
-        return this.activateDict.becomes(PdfJavaScriptAction, {
+        return new PdfJavaScriptAction(this.activateDict, {
             engine: this.engine,
         })
     }

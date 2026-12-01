@@ -1,3 +1,4 @@
+import { wrap } from '../../core/objects/pdf-wrapper.js'
 import { PdfArray } from '../../core/objects/pdf-array.js'
 import { PdfString } from '../../core/objects/pdf-string.js'
 import { PdfObjectReference } from '../../core/objects/pdf-object-reference.js'
@@ -39,6 +40,6 @@ export class PdfXfaForm {
         if (!datasetsRef) {
             return null
         }
-        return datasetsRef.becomes(PdfXfaData)
+        return wrap(datasetsRef, PdfXfaData)
     }
 }

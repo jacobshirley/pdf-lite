@@ -1,3 +1,4 @@
+import { PdfObjectReference } from '../core/objects/pdf-object-reference.js'
 import { ByteArray } from '../types.js'
 import { concatUint8Arrays } from '../utils/concatUint8Arrays.js'
 import { PdfDocumentSecurityStoreObject } from './document-security-store.js'
@@ -73,100 +74,112 @@ export class PdfSigner {
      * @returns The signed this.document.
      */
     async sign(): Promise<void> {
-        const signatures: PdfSignatureObject[] = [
-            ...this.document.objects.filter(
-                (x) => x instanceof PdfSignatureObject,
-            ),
-        ]
+        const manager = this.document.objectManager
 
-        // Move all signature objects to the end of the document in a new revision to ensure their byte positions are after all other content.
-        signatures.forEach((sig) => {
-            this.document.deleteObject(sig)
-            this.document.startNewRevision()
-            this.document.add(sig)
-        })
+        // Signatures added since the last write. Signatures from earlier
+        // revisions are already signed and must not be touched.
+        const pending = manager
+            .pendingObjects()
+            .filter((x): x is PdfIndirectObject =>
+                PdfSignatureObject.isSignatureDictionary(x),
+            )
+        if (pending.length === 0) return
+
+        // Each signature gets its own revision so its /ByteRange covers
+        // everything written before it (including earlier signatures).
+        // Number them now and hold them back, so references to them (e.g. a
+        // field's /V) can be written in earlier revisions without pulling
+        // the signature itself in early.
+        manager.delete(...pending)
+        manager.assignObjectNumbers(pending)
 
         const dss = this.useDocumentSecurityStore
-            ? (this.document.objects.find(
-                  (x) => x instanceof PdfDocumentSecurityStoreObject,
-              ) ?? new PdfDocumentSecurityStoreObject())
+            ? this.findDocumentSecurityStore()
             : undefined
 
-        for (let i = 0; i < signatures.length; i++) {
-            const signature = signatures[i]
-            const tokens = this.document.tokensWithObjects()
-            const signableTokens: PdfToken[] = []
+        for (const raw of pending) {
+            const signature = PdfSignatureObject.fromIndirectObject(raw)
+            raw.compressed = false
+            manager.append(raw)
 
-            let contentsOffset = 0
-            let contentsLength = 0
-            let byteCount = 0
-            let seen = 0
+            // First pass: placeholder /Contents, to find where it lands.
+            const draft = this.document.toBytes()
+            const { start, end } = PdfSigner.locateContents(
+                draft,
+                raw.offset.resolve(),
+            )
+            signature.setByteRange([0, start, end, draft.length - end])
 
-            for (let j = 0; j < tokens.length; j++) {
-                let { token, object } = tokens[j]
-
-                if (!(object instanceof PdfSignatureObject)) {
-                    signableTokens.push(token)
-                } else if (
-                    !(token instanceof PdfNameToken) ||
-                    token.name !== 'Contents'
-                ) {
-                    signableTokens.push(token)
-                } else {
-                    while (token instanceof PdfHexadecimalToken === false) {
-                        byteCount += token.byteLength
-                        token = tokens[++j].token
-                    }
-
-                    const contentsToken = token
-
-                    const tokenStr = contentsToken.toString()
-                    const start = tokenStr.indexOf('<')
-
-                    contentsOffset = byteCount + start
-                    contentsLength = tokenStr.indexOf('>') - start + 1
-                    seen++
-                }
-
-                byteCount += token.byteLength
-
-                if (
-                    seen === i + 1 &&
-                    PdfCommentToken.isEofCommentToken(token)
-                ) {
-                    break
-                }
+            // Second pass: ByteRange filled in (fixed width, same length).
+            const bytes = this.document.toBytes()
+            if (bytes.length !== draft.length) {
+                throw new Error(
+                    'Signing failed: document length changed after setting /ByteRange',
+                )
             }
-
-            const byteRange = [
-                0,
-                contentsOffset,
-                contentsOffset + contentsLength,
-                byteCount - (contentsOffset + contentsLength),
-            ]
-            signature.setByteRange(byteRange)
-
-            const allBytes = this.document.toBytes()
-
             const toSign = concatUint8Arrays([
-                allBytes.slice(byteRange[0], byteRange[1]),
-                allBytes.slice(byteRange[2], byteRange[3] + byteRange[2]),
+                bytes.slice(0, start),
+                bytes.slice(end),
             ])
 
             const { signedBytes, revocationInfo } = await signature.sign({
                 bytes: toSign,
-                embedRevocationInfo: !Boolean(dss),
+                embedRevocationInfo: !dss,
             })
-
             signature.setSignedBytes(signedBytes)
             if (dss && revocationInfo) {
                 dss.addRevocationInfo(revocationInfo)
             }
+
+            this.document.startNewRevision()
         }
 
         if (dss && !dss.isEmpty()) {
             this.setDocumentSecurityStore(dss)
         }
+    }
+
+    /**
+     * Finds the `<...>` hex string of /Contents in the signature object
+     * written at `objectOffset`. Returns the byte span including the angle
+     * brackets, which is the part /ByteRange excludes.
+     */
+    private static locateContents(
+        bytes: ByteArray,
+        objectOffset: number,
+    ): { start: number; end: number } {
+        const key = [0x2f, 0x43, 0x6f, 0x6e, 0x74, 0x65, 0x6e, 0x74, 0x73] // /Contents
+        const endobj = [0x65, 0x6e, 0x64, 0x6f, 0x62, 0x6a] // endobj
+        const matchAt = (i: number, pattern: number[]) =>
+            pattern.every((c, j) => bytes[i + j] === c)
+
+        for (let i = objectOffset; i < bytes.length; i++) {
+            if (matchAt(i, endobj)) break
+            if (!matchAt(i, key)) continue
+            // /Contents must be followed by a delimiter, not e.g. /ContentsX
+            let j = i + key.length
+            while (j < bytes.length && bytes[j] !== 0x3c) {
+                if (bytes[j] > 0x20) break
+                j++
+            }
+            if (bytes[j] !== 0x3c) continue // '<'
+            let k = j + 1
+            while (k < bytes.length && bytes[k] !== 0x3e) k++ // '>'
+            return { start: j, end: k + 1 }
+        }
+        throw new Error(
+            `Signing failed: no /Contents placeholder in signature at offset ${objectOffset}`,
+        )
+    }
+
+    /** The catalog's existing /DSS, or a new (empty) one. */
+    private findDocumentSecurityStore(): PdfDocumentSecurityStoreObject {
+        const ref = this.document.root.content
+            .get('DSS')
+            ?.as(PdfObjectReference)
+        return ref
+            ? ref.resolve(PdfDocumentSecurityStoreObject)
+            : new PdfDocumentSecurityStoreObject()
     }
 
     /**
@@ -350,10 +363,9 @@ export class PdfSigner {
         // byte positions in earlier revisions (which have signed ByteRanges).
         this.document.startNewRevision()
 
-        // Clone the root catalog into the new revision with the DSS reference
-        const updatedRoot = root.clone() as PdfIndirectObject<PdfDictionary>
-        updatedRoot.content.set('DSS', dss.reference)
-        this.document.add(updatedRoot)
+        // Point the catalog at the DSS; the edited catalog is written in
+        // this revision.
+        root.content.set('DSS', dss.reference)
         this.document.add(dss)
     }
 }

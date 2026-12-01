@@ -1,3 +1,4 @@
+import { PdfWrapper, wrap, unwrap } from '../core/objects/pdf-wrapper.js'
 import { PdfDictionary } from '../core/objects/pdf-dictionary.js'
 import { PdfArray } from '../core/objects/pdf-array.js'
 import { PdfObjectReference } from '../core/objects/pdf-object-reference.js'
@@ -15,7 +16,7 @@ type PdfPagesDictionary = PdfDictionary<{
 }>
 
 export class PdfPages
-    extends PdfIndirectObject<PdfPagesDictionary>
+    extends PdfWrapper<PdfPagesDictionary>
     implements Iterable<PdfPage>
 {
     constructor(options?: PdfIndirectObject) {
@@ -45,9 +46,9 @@ export class PdfPages
                 ?.as(PdfName)
 
             if (type?.value === 'Pages') {
-                return resolved.becomes(PdfPages)
+                return wrap(resolved, PdfPages)
             }
-            return resolved.becomes(PdfPage)
+            return wrap(resolved, PdfPage)
         })
     }
 
@@ -109,9 +110,9 @@ export class PdfPages
                 ?.as(PdfName)
 
             if (typeEntry?.value === 'Pages') {
-                yield* resolved.becomes(PdfPages)
+                yield* wrap(resolved, PdfPages)
             } else {
-                yield resolved.becomes(PdfPage)
+                yield wrap(resolved, PdfPage)
             }
         }
     }
@@ -155,7 +156,7 @@ export class PdfPages
         this.setModified(true)
 
         // Return the page as a PdfPage instance
-        return pageObj.becomes(PdfPage)
+        return wrap(pageObj, PdfPage)
     }
 
     remove(page: PdfPage): void {
@@ -163,8 +164,8 @@ export class PdfPages
         if (!kids) throw new Error('Pages tree has no Kids array')
 
         // Find the index of the page in direct children
-        const pageIndex = kids.items.findIndex(
-            (ref) => ref.as(PdfObjectReference)?.resolve() === page,
+        const pageIndex = kids.items.findIndex((ref) =>
+            page.is(ref.as(PdfObjectReference)?.resolve()),
         )
 
         if (pageIndex !== -1) {

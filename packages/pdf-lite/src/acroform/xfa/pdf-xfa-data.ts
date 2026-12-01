@@ -1,3 +1,4 @@
+import { PdfWrapper, wrap, unwrap } from '../../core/objects/pdf-wrapper.js'
 import { PdfIndirectObject } from '../../core/objects/pdf-indirect-object.js'
 import { PdfStream } from '../../core/objects/pdf-stream.js'
 import { Xml } from '../../utils/xml.js'
@@ -11,7 +12,7 @@ export interface XfaFieldData {
  * Wraps an XFA datasets stream as a typed PDF indirect object.
  * Provides methods to read/write XML and update individual field values.
  */
-export class PdfXfaData extends PdfIndirectObject<PdfStream> {
+export class PdfXfaData extends PdfWrapper<PdfStream> {
     constructor(stream: PdfIndirectObject) {
         super(stream)
     }

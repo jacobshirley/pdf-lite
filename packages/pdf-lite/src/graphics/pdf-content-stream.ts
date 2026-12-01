@@ -1,3 +1,4 @@
+import { PdfWrapper, wrap, unwrap } from '../core/objects/pdf-wrapper.js'
 import { PdfIndirectObject } from '../core/objects/pdf-indirect-object'
 import { PdfStream } from '../core/objects/pdf-stream'
 import { PdfArray, PdfDictionary } from '../core'
@@ -171,16 +172,25 @@ function parseGraphicsOpsToBlock(
 
 export class PdfContentStream extends PdfStream {
     private _page?: PdfPage
-    ops: ContentOp[] = []
+    /** Parsed operators; undefined until first accessed. */
+    private _ops?: ContentOp[]
     private _nodes?: ContentNode[]
+    /**
+     * Serialization of the ops/nodes as first built. The stream counts as
+     * modified only once its current serialization differs from this.
+     */
+    private _baseline?: string
 
     get page(): PdfPage | undefined {
         return this._page
     }
 
     set page(value: PdfPage | undefined) {
+        // Keep any pending edits before the node tree is discarded.
+        this.commitOps()
         this._page = value
         this._nodes = undefined
+        this._baseline = this._ops ? this.serialize() : undefined
     }
 
     constructor(
@@ -194,70 +204,99 @@ export class PdfContentStream extends PdfStream {
             | string = '',
     ) {
         super(options)
-        this.parseOps()
+    }
+
+    /** Content operators, parsed from the stream bytes on first access. */
+    get ops(): ContentOp[] {
+        if (!this._ops) {
+            const decoded = PdfStream.decode(
+                super.raw,
+                this.getFilters(),
+                this.predictor,
+            )
+            this._ops = PdfContentStreamTokeniser.tokenise(decoded)
+            this._baseline = this.serialize()
+        }
+        return this._ops
     }
 
     /** Lazily-parsed node tree over `this.ops`. */
     get nodes(): ContentNode[] {
         if (!this._nodes) {
-            const backing = new MultiArray<ContentOp>([this.ops])
+            const ops = this.ops
+            // Keep pending op edits before re-baselining on the node tree.
+            this.commitOps()
+            const backing = new MultiArray<ContentOp>([ops])
             this._nodes = PdfContents.buildNodeTree(
-                this.ops,
+                ops,
                 this.page,
                 backing,
             ).getChildren()
+            this._baseline = this.serialize()
         }
         return this._nodes
     }
 
-    private parseOps(): void {
-        const decoded = PdfStream.decode(
-            super.raw,
+    /** Text form of the current ops (or node tree, once built). */
+    private serialize(): string {
+        if (this._nodes) {
+            return this._nodes.map((n) => n.toString()).join('\n') + '\n'
+        }
+        return (this._ops ?? [])
+            .map((op) => {
+                const s = op.toString()
+                return s.endsWith('\n') || s.endsWith(' ') ? s : s + '\n'
+            })
+            .join('')
+    }
+
+    /** True if ops/nodes were changed since they were parsed. */
+    private opsChanged(): boolean {
+        return (
+            this._ops !== undefined &&
+            this._baseline !== undefined &&
+            this.serialize() !== this._baseline
+        )
+    }
+
+    /**
+     * Writes edited ops back into the stream bytes. Untouched streams keep
+     * their original bytes (and stay unmodified).
+     */
+    private commitOps(): void {
+        if (!this.opsChanged()) return
+        const text = this.serialize()
+        super.raw = PdfStream.encode(
+            stringToBytes(text),
             this.getFilters(),
             this.predictor,
         )
-
-        const parsed = PdfContentStreamTokeniser.tokenise(decoded)
-        this.ops.length = 0
-        this.ops.push(...parsed)
+        this._baseline = text
     }
 
     override get raw(): ByteArray {
-        let contentString: string
-        if (this._nodes) {
-            contentString =
-                this._nodes.map((n) => n.toString()).join('\n') + '\n'
-        } else {
-            const ops = this.ops
-            contentString = ops
-                .map((op) => {
-                    const s = op.toString()
-                    return s.endsWith('\n') || s.endsWith(' ') ? s : s + '\n'
-                })
-                .join('')
-        }
-        super.raw = PdfStream.encode(
-            stringToBytes(contentString),
-            this.getFilters(),
-            this.predictor,
-        )
+        this.commitOps()
         return super.raw
     }
 
     override set raw(value: ByteArray) {
         super.raw = value
+        this._ops = undefined
         this._nodes = undefined
-        this.parseOps()
+        this._baseline = undefined
+    }
+
+    override isModified(): boolean {
+        return super.isModified() || this.opsChanged()
     }
 
     protected override tokenize(): PdfToken[] {
-        // Force re-serialization from ops before tokenizing
-        void this.raw
+        this.commitOps()
         return super.tokenize()
     }
 }
 
-export class PdfContentStreamObject extends PdfIndirectObject<PdfContentStream> {
+export class PdfContentStreamObject extends PdfWrapper<PdfContentStream> {
     static ContentNode = ContentNode
     static StateNode = StateNode
     static GraphicsBlock = GraphicsBlock
@@ -265,19 +304,31 @@ export class PdfContentStreamObject extends PdfIndirectObject<PdfContentStream> 
 
     private _page?: PdfPage
 
-    constructor(object?: PdfIndirectObject) {
-        super(object)
+    constructor(object?: PdfIndirectObject | PdfWrapper<any>) {
+        const raw = PdfWrapper.toRaw(
+            object,
+            () =>
+                new PdfContentStream({
+                    header: new PdfDictionary(),
+                    original: '',
+                }),
+        )
+        super(raw)
 
-        if (object && !(object.content instanceof PdfStream)) {
+        const src = raw.content
+        if (!(src instanceof PdfStream)) {
             throw new Error('Content stream object must have a stream content')
         }
-
-        const src =
-            object?.content instanceof PdfStream ? object.content : undefined
-        this.content = new PdfContentStream({
-            header: src?.header ?? new PdfDictionary(),
-            original: src?.raw ?? '',
-        })
+        // Upgrade a plain stream to a PdfContentStream view of the same
+        // bytes; this is not an edit, so it must not mark the object dirty.
+        if (!(src instanceof PdfContentStream)) {
+            const wasModified = raw.isModified()
+            raw.content = new PdfContentStream({
+                header: src.header,
+                original: src.raw,
+            })
+            if (!wasModified) raw.setModified(false)
+        }
     }
 
     get page(): PdfPage | undefined {
@@ -440,34 +491,23 @@ export class PdfContentStreamObject extends PdfIndirectObject<PdfContentStream> 
     }
 }
 
-export class PdfContents extends PdfIndirectObject<
-    PdfArray<PdfContentStreamObject>
-> {
+/**
+ * In-memory view over all of a page's content streams, in order, with the
+ * node tree built across them. Not itself a PDF object: assigning it to
+ * {@link PdfPage.contents} writes an array of references to its streams.
+ */
+export class PdfContents {
     private _page?: PdfPage
     nodes: ContentNode[] = []
+    readonly streams: PdfContentStreamObject[]
 
-    constructor(items?: PdfContentStreamObject[] | PdfIndirectObject) {
-        super(
-            items instanceof PdfIndirectObject
-                ? items
-                : {
-                      content: new PdfArray(items),
-                  },
-        )
-
-        if (!(this.content instanceof PdfArray)) {
-            throw new Error('Contents object must have an array content')
-        }
-
-        for (const item of this.content.items) {
-            item.becomes(PdfContentStreamObject)
-        }
-
+    constructor(streams: PdfContentStreamObject[] = []) {
+        this.streams = streams
         this.parseNodes()
     }
 
     get ops(): MultiArray<ContentOp> {
-        const allOps = this.content.items.map((stream) => stream.ops)
+        const allOps = this.streams.map((stream) => stream.ops)
         return new MultiArray(allOps)
     }
 
@@ -475,7 +515,7 @@ export class PdfContents extends PdfIndirectObject<
         const stream = new PdfContentStreamObject()
         stream.page = this.page
         stream.add(node)
-        this.content.items.push(stream)
+        this.streams.push(stream)
         this.nodes.push(...stream.content.nodes)
     }
 
@@ -493,7 +533,7 @@ export class PdfContents extends PdfIndirectObject<
     }
 
     set page(value: PdfPage) {
-        for (const stream of this.content.items) {
+        for (const stream of this.streams) {
             stream.page = value
         }
         this._page = value

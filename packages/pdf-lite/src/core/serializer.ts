@@ -107,36 +107,25 @@ export class PdfObjectSerializer extends Parser<PdfObject, number> {
 
     feed(...input: PdfObject[]): void {
         for (const obj of input) {
-            let tokens = obj.toTokens()
+            let tokens: PdfToken[]
             if (
                 obj instanceof PdfIndirectObject &&
                 obj.isEncryptable() &&
                 this.securityHandler
             ) {
-                const { objectNumber, generationNumber } = obj
-                const handler = this.securityHandler
-                tokens = tokens.map((token) => {
-                    if (token instanceof PdfStringToken) {
-                        return new PdfStringToken(
-                            handler.encrypt(
-                                'string',
-                                token.value,
-                                objectNumber,
-                                generationNumber,
-                            ),
-                        )
-                    } else if (token instanceof PdfStreamChunkToken) {
-                        return new PdfStreamChunkToken(
-                            handler.encrypt(
-                                'stream',
-                                token.toBytes(),
-                                objectNumber,
-                                generationNumber,
-                            ),
-                        )
-                    }
-                    return token
+                // Encrypt a copy at the object level so stream /Length
+                // reflects the ciphertext and hex strings are covered. The
+                // copy shares the offset Ref so xref offsets stay linked.
+                const copy = new PdfIndirectObject({
+                    objectNumber: obj.objectNumber,
+                    generationNumber: obj.generationNumber,
+                    offset: obj.offset,
+                    content: obj.content.clone(),
                 })
+                this.securityHandler.encryptObject(copy)
+                tokens = copy.toTokens()
+            } else {
+                tokens = obj.toTokens()
             }
             if (!(tokens[tokens.length - 1] instanceof PdfWhitespaceToken)) {
                 tokens.push(new PdfWhitespaceToken('\n'))
@@ -155,6 +144,12 @@ export class PdfObjectSerializer extends Parser<PdfObject, number> {
 
     toBytes(): ByteArray {
         return this.tokenSerializer.toBytes()
+    }
+
+    /** Serializes `objects` on their own (offsets start at this serializer's offset). */
+    toBytesOf(...objects: PdfObject[]): ByteArray {
+        this.feed(...objects)
+        return this.toBytes()
     }
 
     static serialize(objects: PdfObject[]): ByteArray {

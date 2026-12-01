@@ -124,17 +124,17 @@ describe('PdfJavaScriptAction', () => {
         expect(calls).toHaveLength(0)
     })
 
-    it('dict.becomes(PdfJavaScriptAction) returns action with correct code', () => {
+    it('wrapping a dict as PdfJavaScriptAction returns action with correct code', () => {
         const dict = new PdfDictionary()
         dict.set('S', new PdfName('JavaScript'))
         dict.set('JS', new PdfString('event.value = "hi";'))
 
-        const action = dict.becomes(PdfJavaScriptAction)
+        const action = new PdfJavaScriptAction(dict)
         expect(action).toBeInstanceOf(PdfJavaScriptAction)
         expect(action.code).toBe('event.value = "hi";')
     })
 
-    it('dict.becomes(PdfJavaScriptAction, { engine }) threads engine', () => {
+    it('wrapping a dict as PdfJavaScriptAction threads engine', () => {
         const calls: string[] = []
         const engine: PdfJsEngine = {
             execute(code) {
@@ -146,7 +146,7 @@ describe('PdfJavaScriptAction', () => {
         dict.set('S', new PdfName('JavaScript'))
         dict.set('JS', new PdfString('x = 1;'))
 
-        const action = dict.becomes(PdfJavaScriptAction, { engine })
+        const action = new PdfJavaScriptAction(dict, { engine })
         action.execute({ fieldName: 'F', value: '', rc: true })
         expect(calls).toEqual(['x = 1;'])
     })
@@ -353,7 +353,7 @@ describe('PdfAcroForm jsEngine integration', () => {
         acroForm.jsEngine = engine
 
         const fieldA = new PdfTextFormField({ form: acroForm })
-        fieldA.objectNumber = 100
+        fieldA.raw.objectNumber = 100
         fieldA.fieldType = 'Text'
         fieldA.name = 'A'
         fieldA.defaultAppearance = '/Helv 12 Tf 0 g'
@@ -363,7 +363,7 @@ describe('PdfAcroForm jsEngine integration', () => {
         acroForm.addField(fieldA)
 
         const fieldB = new PdfTextFormField({ form: acroForm })
-        fieldB.objectNumber = 101
+        fieldB.raw.objectNumber = 101
         fieldB.fieldType = 'Text'
         fieldB.name = 'B'
         fieldB.defaultAppearance = '/Helv 12 Tf 0 g'

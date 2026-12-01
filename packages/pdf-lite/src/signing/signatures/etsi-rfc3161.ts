@@ -28,7 +28,7 @@ export class PdfEtsiRfc3161SignatureObject extends PdfSignatureObject {
 
     signingInfo?: SigningInfo
 
-    cloneImpl(): this {
+    override clone(): this {
         const clone = new PdfEtsiRfc3161SignatureObject(this)
         if (this.signingInfo) {
             clone.signingInfo = { ...this.signingInfo }

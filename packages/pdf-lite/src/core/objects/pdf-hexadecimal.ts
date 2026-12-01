@@ -59,6 +59,11 @@ export class PdfHexadecimal extends PdfObject {
         return hexBytesToBytes(this.raw)
     }
 
+    /** Replaces the decoded byte value (stored hex-encoded). */
+    set bytes(value: ByteArray) {
+        this.raw = bytesToHexBytes(value)
+    }
+
     get string(): string {
         return bytesToString(this.bytes)
     }

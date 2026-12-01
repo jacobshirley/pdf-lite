@@ -243,6 +243,14 @@ export abstract class PdfSecurityHandler {
                 )
                 obj.raw = decryptedData
                 obj.setModified(false)
+            } else if (obj instanceof PdfHexadecimal) {
+                obj.bytes = this.decrypt(
+                    'string',
+                    obj.bytes,
+                    objectNumber,
+                    generationNumber,
+                )
+                obj.setModified(false)
             } else if (obj instanceof PdfStream) {
                 const decryptedData = this.decrypt(
                     'stream',
@@ -293,6 +301,13 @@ export abstract class PdfSecurityHandler {
                     generationNumber,
                 )
                 obj.raw = encryptedData
+            } else if (obj instanceof PdfHexadecimal) {
+                obj.bytes = this.encrypt(
+                    'string',
+                    obj.bytes,
+                    objectNumber,
+                    generationNumber,
+                )
             } else if (obj instanceof PdfStream) {
                 const encryptedData = this.encrypt(
                     'stream',

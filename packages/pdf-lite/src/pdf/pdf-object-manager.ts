@@ -21,6 +21,9 @@ import {
 } from '../core'
 import { PdfSecurityHandler } from '../security'
 import { Ref } from '../core/ref'
+import { PdfHexadecimal } from '../core/objects/pdf-hexadecimal'
+import { getRandomBytes } from '../utils/algos'
+import type { PdfId } from '../security/types'
 import { PdfWrapper, unwrap } from '../core/objects/pdf-wrapper'
 import { ByteArray } from '../types'
 import { bytesToString, concatUint8Arrays } from '../utils'
@@ -91,6 +94,22 @@ export class PdfObjectManager implements IPdfObjectResolver {
 
         if (!this._securityHandler) {
             return
+        }
+
+        // Key derivation (V1-V4) needs the trailer /ID: share it with the
+        // handler, creating one if the document has none yet.
+        const trailer = this.getXrefObject().trailerDict
+        let id = trailer.get('ID') ?? this._securityHandler.getDocumentId()
+        if (!id) {
+            const bytes = getRandomBytes(16)
+            id = new PdfArray([
+                new PdfHexadecimal(bytes, 'bytes'),
+                new PdfHexadecimal(bytes, 'bytes'),
+            ]) as PdfId
+        }
+        trailer.set('ID', id)
+        if (!this._securityHandler.getDocumentId()) {
+            this._securityHandler.setDocumentId(id)
         }
 
         this._securityHandler.write()
@@ -543,14 +562,44 @@ export class PdfObjectManager implements IPdfObjectResolver {
      * document without encryption.
      */
     removeEncryption(): void {
-        // Objects decrypt as they load, so load everything while the
+        this.changeEncryption(undefined)
+    }
+
+    /**
+     * Switches the document to `handler` (or to no encryption). Every
+     * existing object is decrypted with the current handler, the old
+     * /Encrypt dictionary is dropped, and, if the file already has bytes,
+     * the whole document is rewritten so all objects use the new key (an
+     * incremental update cannot re-encrypt earlier revisions).
+     */
+    changeEncryption(handler: PdfSecurityHandler | undefined): void {
+        if (handler === this._securityHandler) return
+        const hasBytes = this.documentBytes.length > 0
+
+        // Objects decrypt as they load, so load everything while the old
         // handler is still in place.
-        for (const obj of this.getObjects()) void obj.content
+        if (hasBytes) {
+            for (const obj of this.getObjects()) void obj.content
+        }
         for (const obj of this.toAdd) {
             if (obj instanceof PdfIndirectObject) void obj.content
         }
-        this._securityHandler = undefined
-        this.rewrite()
+
+        const trailer = this.getXrefObject().trailerDict
+        const oldDict = trailer.get('Encrypt')
+        if (oldDict instanceof PdfObjectReference) {
+            const old = this.getObjectByReference(oldDict)
+            if (old) this.delete(old)
+        }
+        trailer.delete('Encrypt')
+
+        if (handler) {
+            this.securityHandler = handler // writes a new /Encrypt dict
+        } else {
+            this._securityHandler = undefined
+        }
+
+        if (hasBytes) this.rewrite()
     }
 
     prepend(...objects: (PdfObject | PdfWrapper<any>)[]): void {

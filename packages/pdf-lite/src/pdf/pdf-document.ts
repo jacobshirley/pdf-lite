@@ -600,6 +600,7 @@ export class PdfDocument {
 
         this._finalized = true
 
+        await this.encrypt()
         await this.sign()
     }
 
@@ -631,7 +632,18 @@ export class PdfDocument {
         }
 
         await this.securityHandler.initHandler?.()
-        // NO OP: object manager handles this
+        this.syncSecurityHandler()
+    }
+
+    /**
+     * Applies a security handler set on the document (via setPassword(),
+     * securityHandler = ..., etc.) to the object manager, which encrypts on
+     * write. Changing it on an existing file re-encrypts the whole file.
+     */
+    private syncSecurityHandler(): void {
+        if (this.securityHandler !== this.objectManager.securityHandler) {
+            this.objectManager.changeEncryption(this.securityHandler)
+        }
     }
 
     /**
@@ -752,6 +764,7 @@ export class PdfDocument {
      * @returns The PDF document as a Uint8Array
      */
     toBytes(): ByteArray {
+        this.syncSecurityHandler()
         return this.objectManager.toBytes(
             this.incremental === false ? 'rewrite' : 'append',
         )
@@ -769,6 +782,8 @@ export class PdfDocument {
             securityHandler: this.securityHandler?.clone(),
         })
         cloned.objectManager = new PdfObjectManager(bytes)
+        // The bytes are already encrypted with this handler's key.
+        cloned.objectManager.useSecurityHandler(cloned.securityHandler)
         cloned.hasEncryptionDictionary = this.hasEncryptionDictionary
         return cloned
     }

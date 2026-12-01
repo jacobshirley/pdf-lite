@@ -62,7 +62,9 @@ export class PdfDecoder extends IncrementalParser<PdfToken, PdfObject> {
      *
      * @param options - Configuration options
      * @param options.ignoreWhitespace - If true, whitespace tokens are ignored
-     * @param options.maxBufferSizeBytes - Maximum buffer size before compaction (default: 10MB)
+     * @param options.maxBufferSizeBytes - Deprecated and ignored: the buffer is
+     *   compacted by item count (summing token byte lengths after every
+     *   object made decoding quadratic).
      */
     constructor(options?: {
         ignoreWhitespace?: boolean
@@ -435,16 +437,6 @@ export class PdfDecoder extends IncrementalParser<PdfToken, PdfObject> {
             token instanceof PdfNullToken ||
             token instanceof PdfObjectReferenceToken ||
             token instanceof PdfStringToken
-        )
-    }
-
-    protected bufferSize(): number {
-        return this.buffer.reduce((acc, obj) => acc + obj.byteLength, 0)
-    }
-
-    protected canCompact(): boolean {
-        return (
-            this.bufferIndex > 50 && this.bufferSize() > this.maxBufferSizeBytes
         )
     }
 

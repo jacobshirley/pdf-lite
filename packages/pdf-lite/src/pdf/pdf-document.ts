@@ -1,3 +1,4 @@
+import { bytesToString } from '../utils/bytesToString.js'
 import { PdfObject } from '../core/objects/pdf-object.js'
 import {
     PdfSecurityHandler,
@@ -61,7 +62,7 @@ import { PdfWrapper, wrap } from '../core/objects/pdf-wrapper.js'
  * await document.commit()
  * ```
  */
-export class PdfDocument extends PdfObject {
+export class PdfDocument {
     objectManager: PdfObjectManager
     /** Signer instance for digital signature operations */
     signer: PdfSigner
@@ -101,8 +102,6 @@ export class PdfDocument extends PdfObject {
         securityHandler?: PdfSecurityHandler
         signer?: PdfSigner
     }) {
-        super()
-
         this.objectManager =
             options?.objectManager ?? new PdfObjectManager(new Uint8Array())
         if (!options?.objectManager || options.version) {
@@ -734,10 +733,6 @@ export class PdfDocument extends PdfObject {
         return this.objectManager.tokensWithObjects()
     }
 
-    protected tokenize(): PdfToken[] {
-        return this.tokensWithObjects().map(({ token }) => token)
-    }
-
     async sign() {
         if (this._signed) {
             throw new Error('Document has already been signed')
@@ -767,11 +762,12 @@ export class PdfDocument extends PdfObject {
      *
      * @returns A cloned PdfDocument instance
      */
-    cloneImpl(): this {
+    /** An independent copy of the document, as currently written. */
+    clone(): PdfDocument {
         const bytes = this.toBytes()
         const cloned = new PdfDocument({
             securityHandler: this.securityHandler?.clone(),
-        }) as this
+        })
         cloned.objectManager = new PdfObjectManager(bytes)
         cloned.hasEncryptionDictionary = this.hasEncryptionDictionary
         return cloned
@@ -801,8 +797,21 @@ export class PdfDocument extends PdfObject {
         return PdfReader.fromBytes(input, options)
     }
 
+    /** True if anything has been added, edited or deleted since the last write. */
     isModified(): boolean {
-        return super.isModified()
+        return this.objectManager.hasChanges()
+    }
+
+    /** The document's bytes as a (latin-1) string. */
+    toString(): string {
+        return bytesToString(this.toBytes())
+    }
+
+    /** The document's bytes, base64-encoded. */
+    toBase64(): string {
+        let binary = ''
+        for (const byte of this.toBytes()) binary += String.fromCharCode(byte)
+        return btoa(binary)
     }
 
     /**

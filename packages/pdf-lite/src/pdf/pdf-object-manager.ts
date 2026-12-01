@@ -561,6 +561,15 @@ export class PdfObjectManager implements IPdfObjectResolver {
         this.enqueue(objects.map(unwrap), false)
     }
 
+    /** True if anything has been queued, edited or deleted since the last write. */
+    hasChanges(): boolean {
+        if (this.toAdd.length > 0 || this.toDelete.length > 0) return true
+        for (const obj of this.objectCache.values()) {
+            if (obj.isModified()) return true
+        }
+        return false
+    }
+
     /** Objects queued for the next write, in output order. */
     pendingObjects(): PdfObject[] {
         return [...this.toAdd]

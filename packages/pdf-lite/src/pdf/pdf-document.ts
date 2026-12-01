@@ -242,7 +242,13 @@ export class PdfDocument extends PdfObject {
 
         // Propagate the initialized security handler to the object manager
         // so lazy-parsed objects are automatically decrypted on access.
-        this.objectManager.securityHandler = this.securityHandler
+        // A file that is already encrypted keeps its existing /Encrypt
+        // dictionary; only a newly-encrypted file needs one written.
+        if (this.encryptionDictionary) {
+            this.objectManager.useSecurityHandler(this.securityHandler)
+        } else {
+            this.objectManager.securityHandler = this.securityHandler
+        }
 
         return this
     }

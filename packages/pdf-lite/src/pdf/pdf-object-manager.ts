@@ -23,10 +23,14 @@ import { PdfSecurityHandler } from '../security'
 import { Ref } from '../core/ref'
 import { ByteArray } from '../types'
 import { bytesToString, concatUint8Arrays } from '../utils'
-import { PdfLazyObject } from './pdf-lazy-indirect-object'
 import { PdfXrefHandler } from './pdf-xref-handler'
 import { PdfToken } from '../core/tokens/token'
 import { PdfWhitespaceToken } from '../core/tokens/whitespace-token'
+
+/** Key for {@link PdfObjectManager.objectCache}. */
+function cacheKey(objectNumber: number, generationNumber: number): string {
+    return `${objectNumber} ${generationNumber}`
+}
 
 export class PdfObjectManager implements IPdfObjectResolver {
     private _securityHandler?: PdfSecurityHandler
@@ -69,6 +73,16 @@ export class PdfObjectManager implements IPdfObjectResolver {
         return this.getXrefObject().trailerDict
     }
 
+    /**
+     * Uses `security` to decrypt objects as they load and to encrypt objects
+     * on write, without writing a new /Encrypt dictionary (for documents that
+     * already have one).
+     */
+    useSecurityHandler(security: PdfSecurityHandler | undefined): void {
+        this._securityHandler = security
+    }
+
+    /** Sets the handler and writes a new /Encrypt dictionary for it. */
     set securityHandler(security: PdfSecurityHandler | undefined) {
         this._securityHandler = security
 
@@ -192,10 +206,15 @@ export class PdfObjectManager implements IPdfObjectResolver {
         for (const object of objects) {
             if (this.pending.has(object)) continue
             if (object instanceof PdfIndirectObject && object.inPdf()) {
-                const cached = this.objectCache.get(object.reference.key)
+                const cached = this.objectCache.get(
+                    cacheKey(object.objectNumber, object.generationNumber),
+                )
                 // Already tracked: modifications are picked up via isModified().
                 if (cached === object) continue
-                this.objectCache.set(object.reference.key, object)
+                this.objectCache.set(
+                    cacheKey(object.objectNumber, object.generationNumber),
+                    object,
+                )
             }
             this.pending.add(object)
             accepted.push(object)
@@ -273,9 +292,10 @@ export class PdfObjectManager implements IPdfObjectResolver {
             const objStreamContent = PdfObjStream.fromObjects(forObjStream, [
                 'FlateDecode',
             ])
+            // ObjStm containers are encrypted like any stream (§7.6.2);
+            // the objects inside are not encrypted individually.
             const objStreamWrapper = new PdfIndirectObject({
                 content: objStreamContent,
-                encryptable: false,
             })
             newXref.addObject(objStreamWrapper)
 
@@ -340,7 +360,10 @@ export class PdfObjectManager implements IPdfObjectResolver {
 
         for (const obj of this.toAdd) {
             if (obj instanceof PdfIndirectObject && obj.inPdf()) {
-                this.objectCache.set(obj.reference.key, obj)
+                this.objectCache.set(
+                    cacheKey(obj.objectNumber, obj.generationNumber),
+                    obj,
+                )
             }
         }
         this.objectCache.values().forEach((x) => x.setModified(false))
@@ -415,9 +438,10 @@ export class PdfObjectManager implements IPdfObjectResolver {
         if (forObjStream.length > 0) {
             const objStreamContent = PdfObjStream.fromObjects(forObjStream)
             objStreamContent.addFilter('FlateDecode')
+            // ObjStm containers are encrypted like any stream (§7.6.2);
+            // the objects inside are not encrypted individually.
             const objStreamWrapper = new PdfIndirectObject({
                 content: objStreamContent,
-                encryptable: false,
             })
             newXref.addObject(objStreamWrapper)
 
@@ -558,9 +582,16 @@ export class PdfObjectManager implements IPdfObjectResolver {
                 this.offset = i + 1
                 object = this.attachResolver(obj)
 
-                if (object instanceof PdfIndirectObject) {
-                    this.securityHandler?.decryptObject(object)
+                if (
+                    object instanceof PdfIndirectObject &&
+                    this.securityHandler &&
+                    object.isEncryptable() &&
+                    !this.isEncryptDictionary(object)
+                ) {
+                    this.securityHandler.decryptObject(object)
                 }
+                // Freshly parsed objects are, by definition, unmodified.
+                object.setModified(false)
 
                 return object
             }
@@ -585,6 +616,16 @@ export class PdfObjectManager implements IPdfObjectResolver {
         return -1
     }
 
+    /** The /Encrypt dictionary is never itself encrypted (§7.6.1). */
+    private isEncryptDictionary(object: PdfIndirectObject): boolean {
+        const ref = this.xrefObject?.trailerDict.get('Encrypt')
+        return (
+            ref instanceof PdfObjectReference &&
+            ref.objectNumber === object.objectNumber &&
+            ref.generationNumber === object.generationNumber
+        )
+    }
+
     getObjectAtOffset(offset: number): PdfObject {
         const obj = this.parseObject(offset)
         if (!obj) {
@@ -594,20 +635,28 @@ export class PdfObjectManager implements IPdfObjectResolver {
     }
 
     private getIndirectObject(
-        offset: number = this.offset,
+        offset: number,
         objectNumber: number,
         generationNumber: number,
-    ): PdfLazyObject {
-        const key = `${objectNumber} ${generationNumber}`
-        if (this.objectCache.has(key)) {
-            return this.objectCache.get(key) as PdfLazyObject
+    ): PdfIndirectObject {
+        const key = cacheKey(objectNumber, generationNumber)
+        const cached = this.objectCache.get(key)
+        if (cached instanceof PdfIndirectObject) {
+            return cached
         }
 
-        const lazyObject = new PdfLazyObject(this, {
-            objectNumber: objectNumber,
-            generationNumber: generationNumber,
-            offset: offset,
-        })
+        const lazyObject = PdfIndirectObject.lazy(
+            { objectNumber, generationNumber, offset },
+            () => {
+                const parsed = this.parseObject(offset)
+                if (!(parsed instanceof PdfIndirectObject)) {
+                    throw new Error(
+                        `Expected object ${objectNumber} ${generationNumber} at offset ${offset}, got ${parsed?.objectType}`,
+                    )
+                }
+                return parsed.content
+            },
+        )
         this.objectCache.set(key, lazyObject)
 
         return lazyObject
@@ -857,7 +906,7 @@ export class PdfObjectManager implements IPdfObjectResolver {
             const gen = ref.generationNumber ?? entry.generationNumber.value
             return this.getIndirectObject(offset, ref.objectNumber, gen)
         } else if (entry instanceof PdfXRefStreamCompressedEntry) {
-            const key = `${ref.objectNumber} 0`
+            const key = cacheKey(ref.objectNumber, 0)
             if (this.objectCache.has(key)) {
                 return this.objectCache.get(key) as PdfIndirectObject
             }
@@ -875,7 +924,7 @@ export class PdfObjectManager implements IPdfObjectResolver {
             // (objects from older revisions of the same stream must not overwrite
             // entries that were superseded by newer revisions).
             for (const obj of objStream.getObjects()) {
-                const objKey = `${obj.objectNumber} 0`
+                const objKey = cacheKey(obj.objectNumber, 0)
                 if (!this.objectCache.has(objKey)) {
                     const objEntry = entries.get(obj.objectNumber)
                     if (
@@ -884,6 +933,7 @@ export class PdfObjectManager implements IPdfObjectResolver {
                             entry.objectStreamNumber.value
                     ) {
                         this.attachResolver(obj)
+                        obj.setModified(false)
                         this.objectCache.set(objKey, obj)
                     }
                 }

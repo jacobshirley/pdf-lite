@@ -29,8 +29,10 @@ export class PdfIndirectObject<
 
     objectNumber: number
     generationNumber: number
-    content: T
     offset: Ref<number>
+    private _content!: T
+    /** Set while the content has not been parsed yet (see {@link lazy}). */
+    private _loader?: () => T
     encryptable?: boolean
     compressed?: boolean
     orderIndex?: number
@@ -65,6 +67,52 @@ export class PdfIndirectObject<
                 : new Ref(options?.offset ?? 0)
         this.encryptable = options?.encryptable
         this.compressed = options?.compressed
+    }
+
+    /**
+     * The object's value. For objects created with {@link lazy}, the first
+     * access parses (and decrypts) the object from the source bytes.
+     */
+    get content(): T {
+        if (this._loader) {
+            const load = this._loader
+            this._loader = undefined
+            this._content = load()
+        }
+        return this._content
+    }
+
+    set content(value: T) {
+        this._loader = undefined
+        this._content = value
+    }
+
+    /** False until a lazily-created object's content has been parsed. */
+    isLoaded(): boolean {
+        return this._loader === undefined
+    }
+
+    /**
+     * Creates an object whose content is produced by `load` on first access.
+     * Identity fields are available immediately without parsing.
+     */
+    static lazy<T extends PdfObject = PdfObject>(
+        options: {
+            objectNumber: number
+            generationNumber?: number
+            offset?: number | Ref<number>
+        },
+        load: () => T,
+    ): PdfIndirectObject<T> {
+        const obj = new PdfIndirectObject<T>({
+            objectNumber: options.objectNumber,
+            generationNumber: options.generationNumber,
+            offset: options.offset,
+        })
+        obj._loader = load
+        // Nothing has been changed yet; loading must not count as an edit.
+        obj.setModified(false)
+        return obj
     }
 
     get reference(): PdfObjectReference<this> {
@@ -119,6 +167,9 @@ export class PdfIndirectObject<
      */
     isObjStmCompatible(): boolean {
         if (this.generationNumber !== 0) return false
+        // Unencrypted objects (notably the /Encrypt dictionary) must stay
+        // readable without the key, and an ObjStm is itself encrypted.
+        if (this.encryptable === false) return false
         if (this.content instanceof PdfStream) return false
         return true
     }
@@ -195,14 +246,15 @@ export class PdfIndirectObject<
 
     setModified(modified = true): void {
         super.setModified(modified)
-        this.content.setModified(modified)
+        // Unloaded content is by definition unmodified; don't force a parse.
+        if (this.isLoaded()) this.content.setModified(modified)
         this.offset.setModified(modified)
     }
 
     isModified(): boolean {
         return (
             super.isModified() ||
-            this.content.isModified() ||
+            (this.isLoaded() && this.content.isModified()) ||
             this.offset.isModified()
         )
     }

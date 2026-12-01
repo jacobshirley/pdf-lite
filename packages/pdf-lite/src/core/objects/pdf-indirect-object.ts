@@ -171,6 +171,9 @@ export class PdfIndirectObject<
         // Unencrypted objects (notably the /Encrypt dictionary) must stay
         // readable without the key, and an ObjStm is itself encrypted.
         if (this.encryptable === false) return false
+        // Explicit opt-out, e.g. signature dictionaries, whose bytes are
+        // referenced directly by /ByteRange.
+        if (this.compressed === false) return false
         if (this.content instanceof PdfStream) return false
         return true
     }

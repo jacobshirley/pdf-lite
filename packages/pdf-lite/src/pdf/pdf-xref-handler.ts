@@ -374,6 +374,16 @@ export class PdfXrefHandler {
         }
         if (this.hybridXRefStream && !this.hybridXRefStream.inPdf()) {
             this.hybridXRefStream.objectNumber = this.size++
+            // The XRefStm stream is an ordinary object: list it in the table.
+            this.entries.set(
+                this.hybridXRefStream.objectNumber,
+                new PdfXRefTableEntry({
+                    objectNumber: this.hybridXRefStream.objectNumber,
+                    generationNumber: 0,
+                    byteOffset: this.hybridXRefStream.offset,
+                    inUse: true,
+                }),
+            )
         }
         // Size must never shrink below an earlier revision's Size.
         this.size = this.size

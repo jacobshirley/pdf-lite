@@ -1,3 +1,4 @@
+import { PdfObject } from '../../core/objects/pdf-object.js'
 import { PdfWrapper, wrap, unwrap } from '../../core/objects/pdf-wrapper.js'
 import { stringToBytes } from '../../utils/stringToBytes.js'
 import { padBytes } from '../../utils/padBytes.js'
@@ -108,6 +109,17 @@ export abstract class PdfSignatureObject extends PdfWrapper<PdfSignatureDictiona
                 () => new PdfSignatureDictionary({} as any),
             ),
         )
+        // /ByteRange points at this object's bytes in the file, so it must
+        // be written as a top-level object, never inside an ObjStm.
+        this.raw.compressed = false
+    }
+
+    /** True if `object` is a signature dictionary (/Type /Sig). */
+    static isSignatureDictionary(object: PdfObject): boolean {
+        if (!(object instanceof PdfIndirectObject)) return false
+        const content = object.content
+        if (!(content instanceof PdfDictionary)) return false
+        return content.get('Type')?.as(PdfName)?.value === 'Sig'
     }
 
     /**

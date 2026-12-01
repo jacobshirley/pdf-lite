@@ -146,6 +146,12 @@ export class PdfObjectSerializer extends Parser<PdfObject, number> {
         return this.tokenSerializer.toBytes()
     }
 
+    /** Serializes `objects` on their own (offsets start at this serializer's offset). */
+    toBytesOf(...objects: PdfObject[]): ByteArray {
+        this.feed(...objects)
+        return this.toBytes()
+    }
+
     static serialize(objects: PdfObject[]): ByteArray {
         const serializer = new PdfObjectSerializer()
         serializer.feed(...objects)

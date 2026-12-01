@@ -101,6 +101,13 @@ export class PdfDocument extends PdfObject {
 
         this.objectManager =
             options?.objectManager ?? new PdfObjectManager(new Uint8Array())
+        if (!options?.objectManager || options.version) {
+            const version = options?.version ?? '2.0'
+            this.header =
+                version instanceof PdfComment
+                    ? version
+                    : PdfComment.versionComment(version)
+        }
 
         this.signer = options?.signer ?? new PdfSigner({ document: this })
 
@@ -146,7 +153,7 @@ export class PdfDocument extends PdfObject {
     }
 
     get header(): PdfComment | undefined {
-        return this.objectManager.getObjectAtOffset(0)?.as(PdfComment)
+        return this.objectManager.header
     }
 
     set header(comment: PdfComment | undefined) {

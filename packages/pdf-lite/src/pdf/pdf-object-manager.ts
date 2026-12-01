@@ -43,6 +43,8 @@ export class PdfObjectManager implements IPdfObjectResolver {
     private toAdd: PdfObject[] = []
     /** Same membership as toAdd, for O(1) lookups. */
     private pending: Set<PdfObject> = new Set()
+    /** Header set via updateHeader(); see there. */
+    private _header?: PdfComment
     private toDelete: PdfObject[] = []
     protected xrefObject?: PdfXrefHandler
     protected objectCache: Map<string, PdfObject> = new Map()
@@ -279,8 +281,11 @@ export class PdfObjectManager implements IPdfObjectResolver {
             }
         }
 
-        // Pre-assign object numbers for ObjStm objects (without xref entry yet)
-        for (const obj of forObjStream) {
+        // Number every new object before serializing anything: objects in
+        // the ObjStm may reference direct objects (e.g. a page's content
+        // stream), and would otherwise be written with "-1 0 R".
+        for (const obj of [...forObjStream, ...directObjects]) {
+            if (!(obj instanceof PdfIndirectObject)) continue
             if (!obj.inPdf()) {
                 obj.objectNumber = newXref.size++
             } else {
@@ -323,7 +328,20 @@ export class PdfObjectManager implements IPdfObjectResolver {
             }
         }
 
-        const baseOffset = this.documentBytes.length
+        // A brand-new file starts with the header, unless the caller queued
+        // one themselves as the first object.
+        let headerBytes = new Uint8Array(0)
+        const first = this.toAdd[0]
+        const callerQueuedHeader =
+            first instanceof PdfComment && first.isVersionComment()
+        if (
+            this.documentBytes.length === 0 &&
+            this._header &&
+            !callerQueuedHeader
+        ) {
+            headerBytes = new PdfObjectSerializer(0).toBytesOf(this._header)
+        }
+        const baseOffset = this.documentBytes.length + headerBytes.length
 
         // Phase 1: serialize direct objects → sets byteOffset Refs
         const objSerializer = new PdfObjectSerializer(
@@ -345,7 +363,11 @@ export class PdfObjectManager implements IPdfObjectResolver {
         trailerSerializer.feed(...newXref.toTrailerSection())
         const trailerBytes = trailerSerializer.toBytes()
 
-        const newBytes = concatUint8Arrays([objectBytes, trailerBytes])
+        const newBytes = concatUint8Arrays([
+            headerBytes,
+            objectBytes,
+            trailerBytes,
+        ])
 
         return {
             newBytes: concatUint8Arrays([this.documentBytes, newBytes]),
@@ -468,8 +490,8 @@ export class PdfObjectManager implements IPdfObjectResolver {
             }
         }
 
-        // Preserve the PDF header comment from the current document bytes.
-        const headerObj = this.parseObject(0)
+        // Keep the header (or use the one set via updateHeader()).
+        const headerObj = this.header
         const headerSerializer = new PdfObjectSerializer(0)
         if (headerObj instanceof PdfComment) {
             headerSerializer.feed(headerObj)
@@ -514,6 +536,22 @@ export class PdfObjectManager implements IPdfObjectResolver {
         this.enqueue(objects.map(unwrap), false)
     }
 
+    /** Objects queued for the next write, in output order. */
+    pendingObjects(): PdfObject[] {
+        return [...this.toAdd]
+    }
+
+    /**
+     * Gives unnumbered objects their object numbers now, ahead of the write
+     * that will contain them, so references to them can be written earlier.
+     */
+    assignObjectNumbers(objects: PdfIndirectObject[]): void {
+        const xref = this.getXrefObject()
+        for (const obj of objects) {
+            if (!obj.inPdf()) obj.objectNumber = xref.reserveObjectNumbers(1)
+        }
+    }
+
     delete(...objects: (PdfObject | PdfWrapper<any>)[]): void {
         for (const obj of objects.map(unwrap)) {
             // Deleting something that was never written just un-queues it.
@@ -537,8 +575,21 @@ export class PdfObjectManager implements IPdfObjectResolver {
         return this.getBytes()?.newBytes ?? this.documentBytes
     }
 
-    updateHeader(comment: { asString(): string }): void {
-        //TODO
+    /**
+     * Sets the %PDF-x.y header. A new file is written with it; an existing
+     * file's header cannot change in an incremental update, so it is used
+     * the next time the document is rewritten.
+     */
+    updateHeader(comment: PdfComment): void {
+        this._header = comment
+    }
+
+    /** The header this document has (or will be written with). */
+    get header(): PdfComment | undefined {
+        if (this._header) return this._header
+        if (this.documentBytes.length === 0) return undefined
+        const parsed = this.parseObject(0)
+        return parsed instanceof PdfComment ? parsed : undefined
     }
 
     toString(): string {

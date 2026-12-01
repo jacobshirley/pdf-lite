@@ -281,11 +281,13 @@ describe('Security Handlers', () => {
                 const dict = handler.dict
 
                 // Test that wrong password fails
-                await expect(
+                // Key derivation is synchronous; a wrong password must throw
+                // (and not merely because no object number was supplied).
+                expect(() =>
                     createFromDictionary(dict, {
                         password: wrongPassword,
-                    }).computeObjectKey(),
-                ).rejects.toThrow()
+                    }).computeObjectKey(1, 0),
+                ).toThrow(/password/i)
             })
 
             if (settings.testCryptFilters) {

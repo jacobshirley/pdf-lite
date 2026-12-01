@@ -34,7 +34,10 @@ export class PdfObjectManager implements IPdfObjectResolver {
 
     private documentBytes: ByteArray
     private offset: number
+    /** Objects queued for the next write, in output order. */
     private toAdd: PdfObject[] = []
+    /** Same membership as toAdd, for O(1) lookups. */
+    private pending: Set<PdfObject> = new Set()
     private toDelete: PdfObject[] = []
     protected xrefObject?: PdfXrefHandler
     protected objectCache: Map<string, PdfObject> = new Map()
@@ -133,34 +136,42 @@ export class PdfObjectManager implements IPdfObjectResolver {
         return newXref
     }
 
-    private collectMissingReferences(
-        ...objects: PdfObject[]
+    /**
+     * Walks the direct contents of `objects` and returns new (not yet numbered)
+     * indirect objects they reference that are not already queued. References
+     * to objects that already exist in the file are never resolved, so this
+     * does not force lazy objects to load.
+     */
+    private findNewReferences(
+        objects: Iterable<PdfObject>,
     ): PdfIndirectObject[] {
         const seen = new Set<PdfObject>()
-        const missing: PdfIndirectObject[] = []
+        const found = new Set<PdfIndirectObject>()
         const queue: PdfObject[] = [...objects]
         while (queue.length > 0) {
             const obj = queue.pop()!
             if (seen.has(obj)) continue
             seen.add(obj)
 
-            if (
-                obj instanceof PdfObjectReference &&
-                !(obj instanceof PdfIndirectObject)
-            ) {
-                if (obj.resolver) {
-                    try {
-                        const resolved = obj.resolve()
-                        if (
-                            resolved instanceof PdfIndirectObject &&
-                            !resolved.inPdf()
-                        ) {
-                            missing.push(resolved)
-                            queue.push(resolved)
-                        }
-                    } catch {
-                        // Skip unresolvable references
-                    }
+            if (obj instanceof PdfIndirectObject) {
+                queue.push(obj.content)
+            } else if (obj instanceof PdfObjectReference) {
+                // Existing objects (positive object number) are left alone.
+                if (obj.objectNumber >= 1 || !obj.resolver) continue
+                let resolved: PdfObject | undefined
+                try {
+                    resolved = obj.resolve()
+                } catch {
+                    continue
+                }
+                if (
+                    resolved instanceof PdfIndirectObject &&
+                    !resolved.inPdf() &&
+                    !this.pending.has(resolved) &&
+                    !found.has(resolved)
+                ) {
+                    found.add(resolved)
+                    queue.push(resolved)
                 }
             } else if (obj instanceof PdfStream) {
                 queue.push(obj.header)
@@ -170,11 +181,35 @@ export class PdfObjectManager implements IPdfObjectResolver {
                 }
             } else if (obj instanceof PdfArray) {
                 for (const item of obj.items) queue.push(item)
-            } else if (obj instanceof PdfIndirectObject) {
-                queue.push(obj.content)
             }
         }
-        return missing
+        return [...found]
+    }
+
+    /** Queues objects (and any new objects they reference) for writing. */
+    private enqueue(objects: PdfObject[], atFront: boolean): void {
+        const accepted: PdfObject[] = []
+        for (const object of objects) {
+            if (this.pending.has(object)) continue
+            if (object instanceof PdfIndirectObject && object.inPdf()) {
+                const cached = this.objectCache.get(object.reference.key)
+                // Already tracked: modifications are picked up via isModified().
+                if (cached === object) continue
+                this.objectCache.set(object.reference.key, object)
+            }
+            this.pending.add(object)
+            accepted.push(object)
+        }
+        if (accepted.length === 0) return
+
+        const discovered = this.findNewReferences(accepted)
+        for (const obj of discovered) this.pending.add(obj)
+
+        if (atFront) {
+            this.toAdd.unshift(...accepted, ...discovered)
+        } else {
+            this.toAdd.push(...accepted, ...discovered)
+        }
     }
 
     private getBytes():
@@ -183,15 +218,21 @@ export class PdfObjectManager implements IPdfObjectResolver {
               newXref: PdfXrefHandler
           }
         | undefined {
-        const added: PdfObject[] = [...this.toAdd]
         const edited: PdfObject[] = []
-        const deleted: PdfObject[] = [...this.toDelete]
-
-        for (const [_, obj] of this.objectCache.entries()) {
-            if (obj.isModified() && !added.includes(obj)) {
+        for (const obj of this.objectCache.values()) {
+            if (!this.pending.has(obj) && obj.isModified()) {
                 edited.push(obj)
             }
         }
+
+        // Objects may have gained references to new objects since they were
+        // queued (or, for edited objects, since they were loaded).
+        const late = this.findNewReferences([...this.toAdd, ...edited])
+        for (const obj of late) this.pending.add(obj)
+        this.toAdd.push(...late)
+
+        const added: PdfObject[] = [...this.toAdd]
+        const deleted: PdfObject[] = [...this.toDelete]
 
         // Nothing happened, so just return the document bytes
         if (!added.length && !edited.length && !deleted.length) {
@@ -297,8 +338,14 @@ export class PdfObjectManager implements IPdfObjectResolver {
             return
         }
 
+        for (const obj of this.toAdd) {
+            if (obj instanceof PdfIndirectObject && obj.inPdf()) {
+                this.objectCache.set(obj.reference.key, obj)
+            }
+        }
         this.objectCache.values().forEach((x) => x.setModified(false))
         this.toAdd = []
+        this.pending.clear()
         this.toDelete = []
         this.documentBytes = bytes.newBytes
         this.xrefObject = bytes.newXref
@@ -429,56 +476,32 @@ export class PdfObjectManager implements IPdfObjectResolver {
         this.objectCache = new Map()
         this._xrefEntriesCache = undefined
         this.toAdd = []
+        this.pending.clear()
         this.toDelete = []
         this.offset = this.getStartXRef()
     }
 
     prepend(...objects: PdfObject[]): void {
-        if (objects.length === 0) return
-
-        objects.forEach((object) => {
-            if (object instanceof PdfIndirectObject) {
-                if (
-                    object.inPdf() &&
-                    this.objectCache.has(object.reference.key)
-                ) {
-                    return
-                }
-
-                this.objectCache.set(object.reference.key, object)
-            }
-
-            this.toAdd.unshift(object)
-        })
-
-        const missing = this.collectMissingReferences(...objects)
-        this.prepend(...missing)
+        this.enqueue(objects, true)
     }
 
     append(...objects: PdfObject[]): void {
-        if (objects.length === 0) return
-
-        objects.forEach((object) => {
-            if (object instanceof PdfIndirectObject) {
-                if (
-                    object.inPdf() &&
-                    this.objectCache.has(object.reference.key)
-                ) {
-                    return
-                }
-
-                this.objectCache.set(object.reference.key, object)
-            }
-
-            this.toAdd.push(object)
-        })
-
-        const missing = this.collectMissingReferences(...objects)
-        this.append(...missing)
+        this.enqueue(objects, false)
     }
 
     delete(...objects: PdfObject[]): void {
-        this.toDelete.push(...objects)
+        for (const obj of objects) {
+            // Deleting something that was never written just un-queues it.
+            if (
+                this.pending.has(obj) &&
+                !(obj instanceof PdfIndirectObject && obj.inPdf())
+            ) {
+                this.pending.delete(obj)
+                this.toAdd = this.toAdd.filter((x) => x !== obj)
+                continue
+            }
+            this.toDelete.push(obj)
+        }
     }
 
     toBytes(mode: 'append' | 'rewrite' = 'append'): ByteArray {
@@ -644,62 +667,48 @@ export class PdfObjectManager implements IPdfObjectResolver {
         throw new Error('StartXRef not found')
     }
 
+    /**
+     * Returns the newest xref section, parsing it (and linking the whole Prev
+     * chain via {@link PdfXrefHandler.prev}) on first access.
+     */
     getXrefObject(): PdfXrefHandler {
         if (this.xrefObject) {
             return this.xrefObject
         }
 
-        // Capture absolute offset before parseObject changes this.offset
-        const absoluteOffset = this.offset
-        const obj = this.parseObject()
-        if (!obj) {
-            throw new Error('No object found at startXRef offset')
-        }
-
-        if (obj instanceof PdfIndirectObject) {
-            if (!(obj.content instanceof PdfStream)) {
-                throw new Error(
-                    'Expected xref stream object, got ' +
-                        obj.content.objectType,
-                )
-            }
-
-            this.xrefObject = new PdfXrefHandler({
-                type: 'stream',
-                object: obj,
-                trailerDict: obj.content.header,
-            })
-        } else if (obj instanceof PdfXRefTable) {
-            // After parsing xref table, this.offset points just past the last consumed byte.
-            // Scan forward to find the 'trailer' keyword so the fresh decoder sees it.
-            const trailerKeyword = [0x74, 0x72, 0x61, 0x69, 0x6c, 0x65, 0x72] // 'trailer'
-            const trailerOff = this.findKeywordBefore(
-                trailerKeyword,
-                this.offset,
-            )
-            const trailer =
-                trailerOff !== -1 ? this.parseObject(trailerOff) : undefined
-            if (!(trailer instanceof PdfTrailer)) {
-                throw new Error('Expected trailer, got ' + trailer?.objectType)
-            }
-            this.xrefObject = new PdfXrefHandler({
-                type: 'table',
-                object: obj,
-                trailerDict: trailer.dict,
-            })
-        } else {
+        const latest = this.parseXrefAt(this.offset)
+        if (
+            !latest.trailerDict.get('Root') &&
+            !latest.trailerDict.get('Size')
+        ) {
             throw new Error(
-                'Expected xref table or stream object, got ' + obj?.objectType,
+                `Missing trailer for xref section at offset ${this.offset}`,
             )
         }
 
-        // The tokenizer produces relative byte offsets; correct the xref object's
-        // offset to the absolute byte position within documentBytes.
-        this.xrefObject.offset = new Ref(absoluteOffset)
-        this.xrefObject.resolver = this
-        this.attachResolverToDict(this.xrefObject.trailerDict)
+        // Link the Prev chain once, newest to oldest. A broken older section
+        // only hides older objects, so stop rather than fail the whole load.
+        const seen = new Set<number>([latest.offset.resolve()])
+        let current = latest
+        while (true) {
+            const prevOffset = current.trailerDict.get('Prev')?.value
+            if (prevOffset === undefined || seen.has(prevOffset)) break
+            seen.add(prevOffset)
+            try {
+                const prev = this.parseXrefAt(prevOffset)
+                current.prev = prev
+                current = prev
+            } catch (e) {
+                console.warn(
+                    `pdf-lite: ignoring unreadable xref section at offset ${prevOffset}: ${(e as Error).message}`,
+                )
+                break
+            }
+        }
 
-        return this.xrefObject!
+        this.xrefObject = latest
+        this.attachResolverToDict(latest.trailerDict)
+        return latest
     }
 
     private attachResolverToDict(dict: PdfDictionary<any>): void {
@@ -713,6 +722,7 @@ export class PdfObjectManager implements IPdfObjectResolver {
         }
     }
 
+    /** Parses the xref section (table + trailer, or xref stream) at `offset`. */
     private parseXrefAt(offset: number): PdfXrefHandler {
         const obj = this.parseObject(offset)
         if (!obj) throw new Error(`No xref object at offset ${offset}`)
@@ -730,6 +740,8 @@ export class PdfObjectManager implements IPdfObjectResolver {
                 trailerDict: obj.content.header,
             })
         } else if (obj instanceof PdfXRefTable) {
+            // After the table, this.offset points just past the consumed
+            // bytes; the 'trailer' keyword sits right around there.
             const trailerKeyword = [0x74, 0x72, 0x61, 0x69, 0x6c, 0x65, 0x72]
             const trailerOff = this.findKeywordBefore(
                 trailerKeyword,
@@ -737,12 +749,39 @@ export class PdfObjectManager implements IPdfObjectResolver {
             )
             const trailer =
                 trailerOff !== -1 ? this.parseObject(trailerOff) : undefined
+            if (!(trailer instanceof PdfTrailer)) {
+                throw new Error(
+                    `Expected trailer after xref table at offset ${offset}`,
+                )
+            }
             xref = new PdfXrefHandler({
                 type: 'table',
                 object: obj,
-                trailerDict:
-                    trailer instanceof PdfTrailer ? trailer.dict : undefined,
+                trailerDict: trailer.dict,
             })
+
+            // Hybrid-reference file (§7.5.8.4): entries in the XRefStm stream
+            // take precedence over the table for the same revision.
+            const xrefStm = trailer.dict.get('XRefStm')?.value
+            if (typeof xrefStm === 'number') {
+                try {
+                    const stm = this.parseXrefAt(xrefStm)
+                    for (const [num, entry] of stm.entries) {
+                        const existing = xref.entries.get(num)
+                        if (
+                            !existing ||
+                            (existing instanceof PdfXRefTableEntry &&
+                                !existing.inUse)
+                        ) {
+                            xref.entries.set(num, entry)
+                        }
+                    }
+                } catch (e) {
+                    console.warn(
+                        `pdf-lite: ignoring unreadable XRefStm at offset ${xrefStm}: ${(e as Error).message}`,
+                    )
+                }
+            }
         } else {
             throw new Error(
                 'Expected xref table or stream, got ' + obj.objectType,
@@ -754,38 +793,25 @@ export class PdfObjectManager implements IPdfObjectResolver {
         return xref
     }
 
+    /**
+     * Merged view of all xref sections: for each object number, the entry
+     * from the newest revision that mentions it.
+     */
     getXrefEntries(): Map<number, PdfXRefStreamEntry> {
         if (this._xrefEntriesCache) return this._xrefEntriesCache
 
-        // Walk the full prev chain, collecting each xref from newest to oldest
-        const chain: PdfXrefHandler[] = []
-        const seenOffsets = new Set<number>()
-        let xref: PdfXrefHandler | undefined = this.getXrefObject()
-        while (xref) {
-            const off = xref.offset.resolve()
-            if (seenOffsets.has(off)) break
-            seenOffsets.add(off)
-            chain.push(xref)
-
-            const prevOffset = xref.trailerDict.get('Prev')?.value
-            if (!prevOffset || seenOffsets.has(prevOffset)) break
-            try {
-                xref = this.parseXrefAt(prevOffset)
-            } catch {
-                break
-            }
-        }
-
-        // Process newest-first with first-write-wins so newer entries take precedence
-        // and current-revision objects appear first in iteration order.
         const entries = new Map<number, PdfXRefStreamEntry>()
-        for (const x of chain) {
-            for (const entry of x.entriesValues) {
+        let xref: PdfXrefHandler | undefined = this.getXrefObject()
+        const seen = new Set<PdfXrefHandler>()
+        while (xref && !seen.has(xref)) {
+            seen.add(xref)
+            for (const entry of xref.entriesValues) {
                 const num = entry.objectNumber.value
                 if (!entries.has(num)) {
                     entries.set(num, entry)
                 }
             }
+            xref = xref.prev
         }
         this._xrefEntriesCache = entries
         return entries

@@ -39,6 +39,12 @@ export class PdfXrefHandler {
 
     resolver?: IPdfObjectResolver
 
+    /**
+     * The previous revision's xref section, linked explicitly by the object
+     * manager when it walks the Prev chain (or when it starts a new revision).
+     */
+    prev?: PdfXrefHandler
+
     private type?: 'table' | 'stream'
     private hybridXRefStream?: PdfIndirectObject<PdfXRefStream>
 
@@ -61,6 +67,7 @@ export class PdfXrefHandler {
         this.entries = new Map<number, PdfXRefStreamEntry>()
         this.trailerDict = options?.trailerDict ?? new PdfDictionary()
         if (options?.prev) {
+            this.prev = options.prev
             const prevOffset = options.prev.offset.resolve()
             if (prevOffset > 0) {
                 this.trailerDict.set('Prev', new PdfNumber(prevOffset))
@@ -81,9 +88,6 @@ export class PdfXrefHandler {
                     'Provided object is not a valid XRef table or stream',
                 )
             }
-            const s = this.trailerDict.get('Size')?.value ?? 0
-            this.trailerDict.set('Size', new PdfNumber(s + 1))
-
             if (
                 this.object instanceof PdfIndirectObject &&
                 this.object.content instanceof PdfXRefStream
@@ -120,41 +124,6 @@ export class PdfXrefHandler {
             this.object.orderIndex = PdfIndirectObject.MAX_ORDER_INDEX
     }
 
-    get prev(): PdfXrefHandler | undefined {
-        const prevEntry = this.trailerDict.get('Prev')
-        if (prevEntry?.value) {
-            if (!this.resolver)
-                throw new Error(
-                    'PdfXrefHandler: resolver not set, cannot follow Prev chain',
-                )
-            const object = this.resolver.getObjectAtOffset(prevEntry.value)
-            if (!object) {
-                throw new Error(
-                    `Failed to resolve previous xref object at offset ${prevEntry.value}`,
-                )
-            }
-            const trailerDict =
-                object instanceof PdfTrailer
-                    ? object.dict
-                    : object instanceof PdfIndirectObject &&
-                        object.content instanceof PdfStream
-                      ? object.content.header
-                      : undefined
-            return new PdfXrefHandler({
-                type: object instanceof PdfXRefTable ? 'table' : 'stream',
-                object:
-                    object instanceof PdfIndirectObject ||
-                    object instanceof PdfXRefTable
-                        ? (object as
-                              | PdfIndirectObject<PdfStream>
-                              | PdfXRefTable)
-                        : undefined,
-                trailerDict,
-            })
-        }
-        return undefined
-    }
-
     /**
      * Sets the byte offset of the xref object.
      */
@@ -176,16 +145,7 @@ export class PdfXrefHandler {
     get size(): number {
         const trailerSize = this.trailerDict.get('Size')?.value ?? 0
         const prevSize = this.prev?.size ?? 0
-
-        if (trailerSize < prevSize) {
-            this.trailerDict.set('Size', new PdfNumber(prevSize))
-        }
-
-        const size = Math.max(trailerSize, prevSize)
-        if (size !== trailerSize)
-            this.trailerDict.set('Size', new PdfNumber(size))
-
-        return size
+        return Math.max(trailerSize, prevSize)
     }
 
     /**
@@ -350,8 +310,18 @@ export class PdfXrefHandler {
         objectNumber: number
         generationNumber: number
     }): void {
-        this.entries.delete(object.objectNumber)
-        this.prev?.removeObject(object)
+        // Earlier revisions are immutable: record the deletion as a free
+        // entry in this revision so it shadows any older in-use entry.
+        this.entries.set(
+            object.objectNumber,
+            new PdfXRefTableEntry({
+                objectNumber: object.objectNumber,
+                generationNumber: object.generationNumber + 1,
+                byteOffset: 0,
+                inUse: false,
+            }),
+        )
+        this.size = Math.max(this.size, object.objectNumber + 1)
 
         const trailerValues = this.trailerDict.values
         for (const entry of Object.keys(
@@ -393,11 +363,10 @@ export class PdfXrefHandler {
      */
     finalizeObjectNumber(): void {
         if (this.object instanceof PdfIndirectObject && !this.object.inPdf()) {
-            // Read Size directly from trailerDict to avoid triggering the prev chain.
-            const currentSize = this.trailerDict.get('Size')?.value ?? 0
-            this.object.objectNumber = currentSize
-            this.trailerDict.set('Size', new PdfNumber(currentSize + 1))
+            this.object.objectNumber = this.size++
         }
+        // Size must never shrink below an earlier revision's Size.
+        this.size = this.size
     }
 
     /**

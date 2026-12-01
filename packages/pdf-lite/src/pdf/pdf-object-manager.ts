@@ -561,6 +561,22 @@ export class PdfObjectManager implements IPdfObjectResolver {
         this.enqueue(objects.map(unwrap), false)
     }
 
+    /**
+     * How much of the document has been touched: objects with an in-memory
+     * instance, and how many of those have actually been parsed.
+     */
+    getLoadStats(): { cached: number; loaded: number; total: number } {
+        let loaded = 0
+        for (const obj of this.objectCache.values()) {
+            if (!(obj instanceof PdfIndirectObject) || obj.isLoaded()) loaded++
+        }
+        return {
+            cached: this.objectCache.size,
+            loaded,
+            total: this.getXrefEntries().size,
+        }
+    }
+
     /** True if anything has been queued, edited or deleted since the last write. */
     hasChanges(): boolean {
         if (this.toAdd.length > 0 || this.toDelete.length > 0) return true

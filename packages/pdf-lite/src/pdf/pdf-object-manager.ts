@@ -568,9 +568,18 @@ export class PdfObjectManager implements IPdfObjectResolver {
         const tokeniser = new PdfByteStreamTokeniser()
         const decoder = new PdfDecoder()
         let object: PdfObject | undefined
+        const bytes = this.documentBytes
 
-        for (let i = offset; i < this.documentBytes.length; i++) {
-            tokeniser.feed(this.documentBytes[i])
+        // Feed growing chunks: the decoder restarts the current object on
+        // every attempt, so byte-at-a-time feeding was quadratic in the
+        // object's size. Doubling keeps the total work near-linear.
+        let pos = offset
+        let chunkSize = 256
+        while (pos < bytes.length) {
+            const end = Math.min(bytes.length, pos + chunkSize)
+            tokeniser.feedBytes(bytes.subarray(pos, end))
+            pos = end
+            chunkSize = Math.min(chunkSize * 2, 1 << 20)
 
             for (const token of tokeniser.nextItems()) {
                 decoder.feed(token)
@@ -580,7 +589,8 @@ export class PdfObjectManager implements IPdfObjectResolver {
                 if (expectedObject && !(obj instanceof expectedObject)) {
                     continue
                 }
-                this.offset = i + 1
+                // Note: an upper bound on where the object ends.
+                this.offset = pos
                 object = this.attachResolver(obj)
 
                 if (
@@ -599,6 +609,18 @@ export class PdfObjectManager implements IPdfObjectResolver {
         }
 
         return undefined
+    }
+
+    private findKeywordAfter(keyword: number[], fromOffset: number): number {
+        const b = this.documentBytes
+        const last = b.length - keyword.length
+        outer: for (let i = Math.max(0, fromOffset); i <= last; i++) {
+            for (let j = 0; j < keyword.length; j++) {
+                if (b[i + j] !== keyword[j]) continue outer
+            }
+            return i
+        }
+        return -1
     }
 
     private findKeywordBefore(keyword: number[], beforeOffset: number): number {
@@ -790,13 +812,9 @@ export class PdfObjectManager implements IPdfObjectResolver {
                 trailerDict: obj.content.header,
             })
         } else if (obj instanceof PdfXRefTable) {
-            // After the table, this.offset points just past the consumed
-            // bytes; the 'trailer' keyword sits right around there.
+            // The trailer follows the table it belongs to.
             const trailerKeyword = [0x74, 0x72, 0x61, 0x69, 0x6c, 0x65, 0x72]
-            const trailerOff = this.findKeywordBefore(
-                trailerKeyword,
-                this.offset,
-            )
+            const trailerOff = this.findKeywordAfter(trailerKeyword, offset)
             const trailer =
                 trailerOff !== -1 ? this.parseObject(trailerOff) : undefined
             if (!(trailer instanceof PdfTrailer)) {

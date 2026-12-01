@@ -785,7 +785,7 @@ export abstract class PdfFormField extends PdfWidgetAnnotation {
         const aaDict = this._resolveActionDict('AA')
         if (!aaDict) return null
 
-        return aaDict.becomes(PdfFieldActions, {
+        return new PdfFieldActions(aaDict, {
             activateDict: this._resolveActionDict('A'),
             engine: this._form?.jsEngine,
         })
@@ -794,7 +794,7 @@ export abstract class PdfFormField extends PdfWidgetAnnotation {
     get activateAction(): PdfJavaScriptAction | null {
         const aDict = this._resolveActionDict('A')
         if (!aDict) return null
-        return aDict.becomes(PdfJavaScriptAction, {
+        return new PdfJavaScriptAction(aDict, {
             engine: this._form?.jsEngine,
         })
     }

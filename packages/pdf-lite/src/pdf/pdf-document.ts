@@ -70,7 +70,11 @@ export class PdfDocument extends PdfObject {
     /** Security handler for encryption/decryption operations */
     securityHandler?: PdfSecurityHandler
     /** Whether the document is currently in incremental mode (appending changes as a new revision) */
-    private incremental: boolean = false
+    /**
+     * Write mode for toBytes(): undefined/true appends a revision, false
+     * rewrites the whole file.
+     */
+    private incremental?: boolean
 
     private originalSecurityHandler?: PdfSecurityHandler
 
@@ -217,6 +221,10 @@ export class PdfDocument extends PdfObject {
                 this.resetSecurityHandler()
                 shouldDecrypt = false
             }
+        }
+
+        if (options?.incremental === false) {
+            this.setIncremental(false)
         }
 
         if (options?.incremental) {
@@ -607,7 +615,10 @@ export class PdfDocument extends PdfObject {
 
         await this.securityHandler.initHandler?.()
 
-        //TODO: objectManager.removeEncryption()
+        this.objectManager.removeEncryption()
+        this.securityHandler = undefined
+        this.originalSecurityHandler = undefined
+        this.hasEncryptionDictionary = false
     }
 
     /**
@@ -704,8 +715,7 @@ export class PdfDocument extends PdfObject {
      * @param value - True to enable incremental mode, false to disable. Defaults to true.
      */
     setIncremental(value: boolean = true): void {
-        //No op: currently only incremental mode is supported
-        //TODO: support non-incremental writes (i.e. full PDF rewrite)
+        this.incremental = value
     }
 
     /**
@@ -714,7 +724,7 @@ export class PdfDocument extends PdfObject {
      * @returns True if all revisions are locked for incremental updates
      */
     isIncremental(): boolean {
-        return this.incremental
+        return this.incremental !== false
     }
 
     tokensWithObjects(): {
@@ -747,7 +757,9 @@ export class PdfDocument extends PdfObject {
      * @returns The PDF document as a Uint8Array
      */
     toBytes(): ByteArray {
-        return this.objectManager.toBytes()
+        return this.objectManager.toBytes(
+            this.incremental === false ? 'rewrite' : 'append',
+        )
     }
 
     /**

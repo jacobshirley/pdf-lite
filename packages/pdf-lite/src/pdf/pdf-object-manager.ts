@@ -399,120 +399,122 @@ export class PdfObjectManager implements IPdfObjectResolver {
     }
 
     /**
-     * Collapses all revisions into a single new revision, re-numbering objects
-     * from scratch. The result is a linearised document with no incremental
-     * update history.  Encryption is NOT carried forward — the caller is
-     * responsible for setting a new security handler before or after calling
-     * this method.
+     * Writes the whole document as a single revision: every live object
+     * (including queued ones, minus deleted ones), one xref section, no
+     * incremental history. Object numbers are kept and the same in-memory
+     * objects stay valid (wrappers keep working); free numbers become gaps.
+     *
+     * The document stays encrypted if a security handler is set; use
+     * {@link removeEncryption} to write it unencrypted.
      */
     rewrite(): void {
-        // Identify ObjStream container object numbers — those serve only as
-        // packaging and will be replaced by a new container below.
-        const objStreamContainerNums = new Set<number>()
+        const keepEncryption = !!this._securityHandler
+        const trailer = this.getXrefObject().trailerDict
+        const encryptRef = trailer.get('Encrypt')
+        const isEncryptDict = (obj: PdfIndirectObject) =>
+            encryptRef instanceof PdfObjectReference &&
+            obj.objectNumber === encryptRef.objectNumber
+
+        // ObjStm containers and xref streams are packaging; new ones are built.
+        const containers = new Set<number>()
         for (const entry of this.getXrefEntries().values()) {
             if (entry instanceof PdfXRefStreamCompressedEntry) {
-                objStreamContainerNums.add(entry.objectStreamNumber.value)
+                containers.add(entry.objectStreamNumber.value)
             }
         }
-
-        // Exclude ObjStream containers and the current xref stream — new ones
-        // will be built below.
-        const xrefObjectNum =
-            this.xrefObject?.object instanceof PdfIndirectObject
-                ? this.xrefObject.object.objectNumber
-                : -1
-        const objects = this.getObjects().filter(
-            (obj) =>
-                !objStreamContainerNums.has(obj.objectNumber) &&
-                obj.objectNumber !== xrefObjectNum,
+        const deleted = new Set(
+            this.toDelete.map((o) =>
+                o instanceof PdfIndirectObject ? o.objectNumber : -1,
+            ),
         )
+
+        const queued = this.toAdd.filter(
+            (o): o is PdfIndirectObject => o instanceof PdfIndirectObject,
+        )
+        this.assignObjectNumbers(queued)
+
+        const byNumber = new Map<number, PdfIndirectObject>()
+        for (const obj of [...this.getObjects(), ...queued]) {
+            if (
+                containers.has(obj.objectNumber) ||
+                deleted.has(obj.objectNumber)
+            )
+                continue
+            if (
+                obj.content instanceof PdfStream &&
+                (obj.content.isType('XRef') || obj.content.isType('ObjStm'))
+            ) {
+                continue
+            }
+            if (isEncryptDict(obj)) {
+                if (!keepEncryption) continue
+                obj.encryptable = false
+            }
+            byNumber.set(obj.objectNumber, obj) // queued objects win
+        }
+        const objects = [...byNumber.values()]
 
         const newXref = new PdfXrefHandler({ type: this.xrefType })
         newXref.resolver = this
-
-        // Carry forward Root / Info / ID from the current trailer (drop Encrypt).
-        const prevTrailer = this.getXrefObject().trailerDict
-        for (const key of ['Root', 'Info', 'ID'] as const) {
-            const val = prevTrailer.get(key)
+        const keys = [
+            'Root',
+            'Info',
+            'ID',
+            ...(keepEncryption ? ['Encrypt'] : []),
+        ]
+        for (const key of keys as (keyof PdfTrailerEntries)[]) {
+            const val = trailer.get(key)
             if (val) newXref.trailerDict.set(key, val as never)
         }
-
-        // Partition: ObjStm-compatible objects → compressed stream; rest → direct.
-        const forObjStream: PdfIndirectObject[] = []
-        const directObjects: PdfObject[] = []
-        for (const obj of objects) {
-            if (obj.isObjStmCompatible()) {
-                forObjStream.push(obj)
-            } else {
-                directObjects.push(obj)
-            }
-        }
-
-        // PdfLazyObject's proxy hard-wires the objectNumber getter to the
-        // original parsed value, so we cannot renumber lazily-loaded objects.
-        // Instead, seed newXref.size from the existing numbers so that any
-        // freshly-created wrapper objects (ObjStream container) get numbers
-        // that don't collide with the existing ones.
         for (const obj of objects) {
             newXref.size = Math.max(newXref.size, obj.objectNumber + 1)
         }
 
-        // Build compressed ObjStream.
+        const forObjStream = objects.filter((o) => o.isObjStmCompatible())
+        const directObjects: PdfIndirectObject[] = objects.filter(
+            (o) => !o.isObjStmCompatible(),
+        )
         if (forObjStream.length > 0) {
-            const objStreamContent = PdfObjStream.fromObjects(forObjStream)
-            objStreamContent.addFilter('FlateDecode')
-            // ObjStm containers are encrypted like any stream (§7.6.2);
-            // the objects inside are not encrypted individually.
-            const objStreamWrapper = new PdfIndirectObject({
-                content: objStreamContent,
+            const container = new PdfIndirectObject({
+                content: PdfObjStream.fromObjects(forObjStream, [
+                    'FlateDecode',
+                ]),
             })
-            newXref.addObject(objStreamWrapper)
-
-            for (let i = 0; i < forObjStream.length; i++) {
-                const obj = forObjStream[i]
+            newXref.addObject(container)
+            forObjStream.forEach((obj, index) => {
                 newXref.entries.set(
                     obj.objectNumber,
                     new PdfXRefStreamCompressedEntry({
                         objectNumber: obj.objectNumber,
-                        objectStreamNumber: objStreamWrapper.objectNumber,
-                        index: i,
+                        objectStreamNumber: container.objectNumber,
+                        index,
                     }),
                 )
-            }
+            })
             newXref.update()
-            directObjects.push(objStreamWrapper)
+            directObjects.push(container)
         }
+        for (const obj of directObjects) newXref.addObject(obj)
 
-        // Register direct indirect objects in xref.
-        for (const obj of directObjects) {
-            if (obj instanceof PdfIndirectObject) {
-                newXref.addObject(obj)
-            }
-        }
+        const header = this.header
+        const headerBytes = header
+            ? new PdfObjectSerializer(0).toBytesOf(header)
+            : new Uint8Array(0)
+        const handler = keepEncryption ? this._securityHandler : undefined
 
-        // Keep the header (or use the one set via updateHeader()).
-        const headerObj = this.header
-        const headerSerializer = new PdfObjectSerializer(0)
-        if (headerObj instanceof PdfComment) {
-            headerSerializer.feed(headerObj)
-        }
-        const headerBytes = headerSerializer.toBytes()
-
-        // Phase 1: serialize objects → sets byteOffset Refs.
-        const objSerializer = new PdfObjectSerializer(headerBytes.length)
-        for (const obj of directObjects) {
-            objSerializer.feed(obj)
-        }
+        const objSerializer = new PdfObjectSerializer(
+            headerBytes.length,
+            handler,
+        )
+        for (const obj of directObjects) objSerializer.feed(obj)
         const objectBytes = objSerializer.toBytes()
 
-        // Phase 2: finalize xref stream object number, then serialize trailer.
         newXref.finalizeObjectNumber()
         newXref.update()
-        const trailerSerializer = new PdfObjectSerializer(
+        const trailerBytes = new PdfObjectSerializer(
             headerBytes.length + objectBytes.length,
-        )
-        trailerSerializer.feed(...newXref.toTrailerSection())
-        const trailerBytes = trailerSerializer.toBytes()
+            handler,
+        ).toBytesOf(...newXref.toTrailerSection())
 
         this.documentBytes = concatUint8Arrays([
             headerBytes,
@@ -520,12 +522,35 @@ export class PdfObjectManager implements IPdfObjectResolver {
             trailerBytes,
         ])
         this.xrefObject = newXref
-        this.objectCache = new Map()
         this._xrefEntriesCache = undefined
+        // Keep the same objects so existing references and wrappers stay valid.
+        this.objectCache = new Map()
+        for (const obj of objects) {
+            obj.setModified(false)
+            this.objectCache.set(
+                cacheKey(obj.objectNumber, obj.generationNumber),
+                obj,
+            )
+        }
         this.toAdd = []
         this.pending.clear()
         this.toDelete = []
         this.offset = this.getStartXRef()
+    }
+
+    /**
+     * Decrypts every object, drops the security handler and rewrites the
+     * document without encryption.
+     */
+    removeEncryption(): void {
+        // Objects decrypt as they load, so load everything while the
+        // handler is still in place.
+        for (const obj of this.getObjects()) void obj.content
+        for (const obj of this.toAdd) {
+            if (obj instanceof PdfIndirectObject) void obj.content
+        }
+        this._securityHandler = undefined
+        this.rewrite()
     }
 
     prepend(...objects: (PdfObject | PdfWrapper<any>)[]): void {

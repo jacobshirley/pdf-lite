@@ -449,7 +449,7 @@ describe('TextBlock mutations propagate to content stream', () => {
         const s = makeStream('BT /F1 12 Tf 100 700 Td (Hello) Tj ET')
         const tb = s.textBlocks[0]
         tb.text = 'Updated'
-        const bytes = s.toBytes()
+        const bytes = s.raw.toBytes()
         const str = new TextDecoder().decode(bytes)
         expect(str).not.toContain('Hello')
         expect(str).toContain('Updated')

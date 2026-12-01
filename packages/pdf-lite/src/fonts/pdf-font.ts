@@ -1,3 +1,4 @@
+import { PdfWrapper, wrap, unwrap } from '../core/objects/pdf-wrapper.js'
 import { PdfDictionary } from '../core/objects/pdf-dictionary.js'
 import { PdfIndirectObject } from '../core/objects/pdf-indirect-object.js'
 import { PdfName } from '../core/objects/pdf-name.js'
@@ -68,7 +69,7 @@ type PdfStandardFontName =
  * Represents an embedded font in a PDF document.
  * Extends PdfIndirectObject with a PdfDictionary content for the font dict.
  */
-export class PdfFont extends PdfIndirectObject<PdfFontDictionary> {
+export class PdfFont extends PdfWrapper<PdfFontDictionary> {
     /**
      * The PDF resource name used in content streams (e.g., 'F1', 'F2').
      * This is the identifier used in PDF operators like `/F1 12 Tf`.
@@ -82,7 +83,7 @@ export class PdfFont extends PdfIndirectObject<PdfFontDictionary> {
 
     metrics: PdfFontDescriptor
 
-    constructor(font: PdfIndirectObject)
+    constructor(font: PdfIndirectObject | PdfWrapper<any>)
     constructor(fontName: string)
     constructor(options: {
         fontName?: string
@@ -99,19 +100,26 @@ export class PdfFont extends PdfIndirectObject<PdfFontDictionary> {
                   encoding?: string
                   metrics?: PdfFontDescriptor
               }
-            | PdfIndirectObject,
+            | PdfIndirectObject
+            | PdfWrapper<any>,
     ) {
-        super(new PdfIndirectObject({ content: new PdfDictionary() }))
+        const wrapping =
+            optionsOrFontName instanceof PdfIndirectObject ||
+            optionsOrFontName instanceof PdfWrapper
+        super(
+            wrapping
+                ? optionsOrFontName
+                : new PdfIndirectObject({ content: new PdfDictionary() }),
+        )
 
-        if (optionsOrFontName instanceof PdfIndirectObject) {
-            // Handle PdfIndirectObject input (existing font object)
+        if (wrapping) {
+            // Wrapping an existing font object
             const fontObj = optionsOrFontName
-            if (!(fontObj.content instanceof PdfDictionary)) {
+            if (!(this.content instanceof PdfDictionary)) {
                 throw new Error(
                     'PdfIndirectObject content must be a PdfDictionary',
                 )
             }
-            this.content = fontObj.content as PdfFontDictionary
             this.metrics = PdfFontDescriptor.fromPdfFontDict(this.content)
             // Preserve resourceName from PdfFont sources; fall back to
             // reference key for raw indirect objects already in a document,

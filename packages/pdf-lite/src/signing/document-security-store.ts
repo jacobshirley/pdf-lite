@@ -1,3 +1,4 @@
+import { PdfWrapper, wrap, unwrap } from '../core/objects/pdf-wrapper.js'
 import { PdfArray } from '../core/objects/pdf-array.js'
 import { PdfDate } from '../core/objects/pdf-date.js'
 import { PdfDictionary } from '../core/objects/pdf-dictionary.js'
@@ -13,17 +14,29 @@ import { RevocationInfo } from './types.js'
 /**
  * Indirect object containing a certificate stream.
  */
-export class PdfCertObject extends PdfIndirectObject<PdfStream> {}
+export class PdfCertObject extends PdfWrapper<PdfStream> {
+    constructor(value: PdfIndirectObject | PdfWrapper<any> | PdfStream) {
+        super(PdfWrapper.toRaw(value, () => new PdfStream('')))
+    }
+}
 
 /**
  * Indirect object containing a CRL stream.
  */
-export class PdfCrlObject extends PdfIndirectObject<PdfStream> {}
+export class PdfCrlObject extends PdfWrapper<PdfStream> {
+    constructor(value: PdfIndirectObject | PdfWrapper<any> | PdfStream) {
+        super(PdfWrapper.toRaw(value, () => new PdfStream('')))
+    }
+}
 
 /**
  * Indirect object containing an OCSP response stream.
  */
-export class PdfOcspObject extends PdfIndirectObject<PdfStream> {}
+export class PdfOcspObject extends PdfWrapper<PdfStream> {
+    constructor(value: PdfIndirectObject | PdfWrapper<any> | PdfStream) {
+        super(PdfWrapper.toRaw(value, () => new PdfStream('')))
+    }
+}
 
 /**
  * Validation Related Information (VRI) dictionary.
@@ -33,9 +46,9 @@ export type PdfVriObject = PdfIndirectObject<
     PdfDictionary<{
         [CertHash: string]: PdfDictionary<{
             Type?: PdfName<'VRI'>
-            Cert?: PdfObjectReference<PdfIndirectObject<PdfStream>>
-            OCSP?: PdfObjectReference<PdfIndirectObject<PdfStream>>
-            CRL?: PdfObjectReference<PdfIndirectObject<PdfStream>>
+            Cert?: PdfObjectReference
+            OCSP?: PdfObjectReference
+            CRL?: PdfObjectReference
             TU?: PdfDate
             TS?: PdfString
         }>
@@ -49,9 +62,9 @@ export type PdfVriObject = PdfIndirectObject<
 export class PdfDocumentSecurityStoreDictionary extends PdfDictionary<{
     Type?: PdfName<'DSS'>
     VRI?: PdfObjectReference
-    OCSPs?: PdfArray<PdfObjectReference<PdfIndirectObject<PdfStream>>>
-    CRLs?: PdfArray<PdfObjectReference<PdfIndirectObject<PdfStream>>>
-    Certs?: PdfArray<PdfObjectReference<PdfIndirectObject<PdfStream>>>
+    OCSPs?: PdfArray<PdfObjectReference>
+    CRLs?: PdfArray<PdfObjectReference>
+    Certs?: PdfArray<PdfObjectReference>
 }> {}
 
 /**
@@ -66,15 +79,25 @@ export class PdfDocumentSecurityStoreDictionary extends PdfDictionary<{
  * dss.addOcsp(ocspBytes)
  * ```
  */
-export class PdfDocumentSecurityStoreObject extends PdfIndirectObject<PdfDocumentSecurityStoreDictionary> {
+export class PdfDocumentSecurityStoreObject extends PdfWrapper<PdfDocumentSecurityStoreDictionary> {
     /**
      * Creates a new DSS object.
      *
      * @param document - The parent PDF document.
      * @param content - Optional pre-existing DSS dictionary.
      */
-    constructor(content?: PdfDocumentSecurityStoreDictionary) {
-        super(content ?? new PdfDocumentSecurityStoreDictionary())
+    constructor(
+        content?:
+            | PdfIndirectObject
+            | PdfWrapper<any>
+            | PdfDocumentSecurityStoreDictionary,
+    ) {
+        super(
+            PdfWrapper.toRaw(
+                content,
+                () => new PdfDocumentSecurityStoreDictionary(),
+            ),
+        )
     }
 
     /**
@@ -93,16 +116,14 @@ export class PdfDocumentSecurityStoreObject extends PdfIndirectObject<PdfDocumen
 
         for (const existingOcsp of currentOcsps) {
             if (existingOcsp.content.equals(newOcsp)) {
-                return existingOcsp.becomes(PdfOcspObject)
+                return wrap(existingOcsp, PdfOcspObject)
             }
         }
 
         const ocspObject = new PdfOcspObject(newOcsp)
 
         if (!ocspArray) {
-            ocspArray = new PdfArray<
-                PdfObjectReference<PdfIndirectObject<PdfStream>>
-            >([])
+            ocspArray = new PdfArray<PdfObjectReference>([])
             this.content.set('OCSPs', ocspArray)
         }
 
@@ -124,16 +145,14 @@ export class PdfDocumentSecurityStoreObject extends PdfIndirectObject<PdfDocumen
 
         for (const existingCrl of currentCrls) {
             if (existingCrl.content.equals(new PdfStream(crl))) {
-                return existingCrl.becomes(PdfCrlObject)
+                return wrap(existingCrl, PdfCrlObject)
             }
         }
 
         const crlObject = new PdfCrlObject(new PdfStream(crl))
 
         if (!crlArray) {
-            crlArray = new PdfArray<
-                PdfObjectReference<PdfIndirectObject<PdfStream>>
-            >([])
+            crlArray = new PdfArray<PdfObjectReference>([])
             this.content.set('CRLs', crlArray)
         }
 
@@ -157,16 +176,14 @@ export class PdfDocumentSecurityStoreObject extends PdfIndirectObject<PdfDocumen
 
         for (const existingCert of currentCerts) {
             if (existingCert.content.equals(new PdfStream(cert))) {
-                return existingCert.becomes(PdfCertObject)
+                return wrap(existingCert, PdfCertObject)
             }
         }
 
         const certObject = new PdfCertObject(new PdfStream(cert))
 
         if (!certArray) {
-            certArray = new PdfArray<
-                PdfObjectReference<PdfIndirectObject<PdfStream>>
-            >([])
+            certArray = new PdfArray<PdfObjectReference>([])
             this.content.set('Certs', certArray)
         }
 

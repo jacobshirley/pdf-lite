@@ -21,6 +21,7 @@ import {
 } from '../core'
 import { PdfSecurityHandler } from '../security'
 import { Ref } from '../core/ref'
+import { PdfWrapper, unwrap } from '../core/objects/pdf-wrapper'
 import { ByteArray } from '../types'
 import { bytesToString, concatUint8Arrays } from '../utils'
 import { PdfXrefHandler } from './pdf-xref-handler'
@@ -505,16 +506,16 @@ export class PdfObjectManager implements IPdfObjectResolver {
         this.offset = this.getStartXRef()
     }
 
-    prepend(...objects: PdfObject[]): void {
-        this.enqueue(objects, true)
+    prepend(...objects: (PdfObject | PdfWrapper<any>)[]): void {
+        this.enqueue(objects.map(unwrap), true)
     }
 
-    append(...objects: PdfObject[]): void {
-        this.enqueue(objects, false)
+    append(...objects: (PdfObject | PdfWrapper<any>)[]): void {
+        this.enqueue(objects.map(unwrap), false)
     }
 
-    delete(...objects: PdfObject[]): void {
-        for (const obj of objects) {
+    delete(...objects: (PdfObject | PdfWrapper<any>)[]): void {
+        for (const obj of objects.map(unwrap)) {
             // Deleting something that was never written just un-queues it.
             if (
                 this.pending.has(obj) &&

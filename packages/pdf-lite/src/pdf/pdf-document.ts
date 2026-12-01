@@ -42,6 +42,7 @@ import { PdfAcroForm } from '../acroform/pdf-acro-form.js'
 import { PdfPages } from './pdf-pages.js'
 import { PdfObjectStream } from '../index.js'
 import { PdfObjectManager } from './pdf-object-manager.js'
+import { PdfWrapper, wrap } from '../core/objects/pdf-wrapper.js'
 
 /**
  * Represents a PDF document with support for reading, writing, and modifying PDF files.
@@ -127,7 +128,7 @@ export class PdfDocument extends PdfObject {
         if (!acroFormEntry) return null
         const acroFormRef = acroFormEntry.as(PdfObjectReference)?.resolve()
         if (!acroFormRef) return null
-        return acroFormRef.becomes(PdfAcroForm)
+        return wrap(acroFormRef, PdfAcroForm)
     }
 
     get pages(): PdfPages {
@@ -135,7 +136,7 @@ export class PdfDocument extends PdfObject {
         const pagesEntry = root.content.get('Pages')
         if (pagesEntry) {
             const pagesRef = pagesEntry.as(PdfObjectReference)?.resolve()
-            if (pagesRef) return pagesRef.becomes(PdfPages)
+            if (pagesRef) return wrap(pagesRef, PdfPages)
         }
 
         const pages = new PdfPages()
@@ -342,7 +343,7 @@ export class PdfDocument extends PdfObject {
      *
      * @param objects - PDF objects to add to the document
      */
-    add(...objects: PdfObject[]): void {
+    add(...objects: (PdfObject | PdfWrapper<any>)[]): void {
         this.objectManager.append(...objects)
     }
 
@@ -674,7 +675,7 @@ export class PdfDocument extends PdfObject {
      *
      * @param obj - The PDF object to delete
      */
-    deleteObject(obj: PdfObject | undefined): void {
+    deleteObject(obj: PdfObject | PdfWrapper<any> | undefined): void {
         if (!obj) return
         this.objectManager.delete(obj)
     }
@@ -802,7 +803,7 @@ export class PdfDocument extends PdfObject {
 export class PdfDocumentBatch {
     private _document: PdfDocument
     private _completed = false
-    private _addedObjects: PdfObject[] = []
+    private _addedObjects: (PdfObject | PdfWrapper<any>)[] = []
 
     /** @internal */
     constructor(document: PdfDocument) {
@@ -814,7 +815,7 @@ export class PdfDocumentBatch {
      *
      * @param objects - PDF objects to add
      */
-    add(...objects: PdfObject[]): this {
+    add(...objects: (PdfObject | PdfWrapper<any>)[]): this {
         if (this._completed) {
             throw new Error(
                 'Batch already completed (committed or rolled back)',

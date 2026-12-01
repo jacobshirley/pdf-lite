@@ -1,3 +1,4 @@
+import { PdfWrapper, wrap, unwrap } from '../../core/objects/pdf-wrapper.js'
 import { stringToBytes } from '../../utils/stringToBytes.js'
 import { padBytes } from '../../utils/padBytes.js'
 import { PdfDictionary } from '../../core/objects/pdf-dictionary.js'
@@ -92,14 +93,21 @@ export type PdfSignatureSignOptions = {
  * await document.commit()
  * ```
  */
-export abstract class PdfSignatureObject extends PdfIndirectObject<PdfSignatureDictionary> {
+export abstract class PdfSignatureObject extends PdfWrapper<PdfSignatureDictionary> {
     /**
      * Creates a new signature object.
      *
      * @param content - Either a signature dictionary or options to create one.
      */
-    constructor(content?: PdfIndirectObject | PdfSignatureDictionary) {
-        super(content)
+    constructor(
+        content?: PdfIndirectObject | PdfWrapper<any> | PdfSignatureDictionary,
+    ) {
+        super(
+            PdfWrapper.toRaw(
+                content,
+                () => new PdfSignatureDictionary({} as any),
+            ),
+        )
     }
 
     /**
@@ -137,12 +145,12 @@ export abstract class PdfSignatureObject extends PdfIndirectObject<PdfSignatureD
 
     private static _registry = new Map<
         PdfSignatureSubType,
-        new (o?: PdfIndirectObject) => PdfSignatureObject
+        new (o: PdfIndirectObject) => PdfSignatureObject
     >()
 
     static registerSubFilter(
         subfilter: PdfSignatureSubType,
-        ctor: new (o?: PdfIndirectObject) => PdfSignatureObject,
+        ctor: new (o: PdfIndirectObject) => PdfSignatureObject,
     ): void {
         PdfSignatureObject._registry.set(subfilter, ctor)
     }
@@ -165,7 +173,7 @@ export abstract class PdfSignatureObject extends PdfIndirectObject<PdfSignatureD
                 `Unsupported signature SubFilter type: ${subFilter}`,
             )
         }
-        return other.becomes(cls)
+        return wrap(other, cls)
     }
 
     get isSigned(): boolean {

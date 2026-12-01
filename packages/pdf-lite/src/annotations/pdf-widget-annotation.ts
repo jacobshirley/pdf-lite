@@ -1,3 +1,4 @@
+import { PdfWrapper } from '../core/objects/pdf-wrapper.js'
 import { PdfIndirectObject } from '../core/objects/pdf-indirect-object.js'
 import { PdfName } from '../core/objects/pdf-name.js'
 import { PdfAnnotation } from './pdf-annotation.js'
@@ -7,7 +8,7 @@ import { PdfAnnotation } from './pdf-annotation.js'
  * properties: isWidget (Type/Subtype) and AS (appearance state).
  */
 export class PdfWidgetAnnotation extends PdfAnnotation {
-    constructor(options?: { other?: PdfIndirectObject }) {
+    constructor(options?: { other?: PdfIndirectObject | PdfWrapper<any> }) {
         super(options)
     }
 

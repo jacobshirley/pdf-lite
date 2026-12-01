@@ -1,3 +1,4 @@
+import { PdfWrapper, wrap, unwrap } from '../core/objects/pdf-wrapper.js'
 import type { ByteArray } from '../types.js'
 import type { AfmBBox, AfmFont, AfmKernPair, CIDWidth } from './types.js'
 import { PdfDictionary } from '../core/objects/pdf-dictionary.js'
@@ -48,7 +49,7 @@ export interface PdfFontDescriptorOptions {
     isCFF?: boolean
 }
 
-export class PdfFontDescriptor extends PdfIndirectObject<PdfDictionary> {
+export class PdfFontDescriptor extends PdfWrapper<PdfDictionary> {
     // In-memory only fields (no PDF dictionary equivalent)
     fontData?: ByteArray
     readonly kernPairs: AfmKernPair[]

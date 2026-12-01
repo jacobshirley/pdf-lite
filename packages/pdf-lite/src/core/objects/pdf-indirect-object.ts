@@ -4,7 +4,8 @@ import { PdfToken } from '../tokens/token.js'
 import { PdfWhitespaceToken } from '../tokens/whitespace-token.js'
 import { PdfNull } from './pdf-null.js'
 import { PdfObject } from './pdf-object.js'
-import { PdfObjectReference } from './pdf-object-reference.js'
+import { PdfObjectReference, resolveAs } from './pdf-object-reference.js'
+import type { PdfWrapper, PdfWrapperClass } from './pdf-wrapper.js'
 import { PdfStream } from './pdf-stream.js'
 import { Ref } from '../ref.js'
 import { PdfByteOffsetToken } from '../tokens/byte-offset-token.js'
@@ -265,47 +266,12 @@ export class PdfIndirectObject<
         this.offset.setImmutable(immutable)
     }
 
-    becomes<T extends PdfIndirectObject>(
-        cls: new (options: PdfIndirectObject) => T,
-    ): T {
-        if (this instanceof cls) {
-            return this as T
-        }
-        // Preserve identity-critical properties that subclass constructors
-        // may inadvertently reset (e.g. PdfFont's super() creates a fresh
-        // PdfIndirectObject with objectNumber = -1, and PdfFormField's
-        // super() chain creates a fresh empty PdfDictionary as content).
-        const savedObjectNumber = this.objectNumber
-        const savedGenerationNumber = this.generationNumber
-        const savedOffset = this.offset
-        const savedContent = this.content
-        const savedModified = this.modified
-        const savedEncryptable = this.encryptable
-        const savedCompressed = this.compressed
-        const newObject = new cls(this)
-        Object.setPrototypeOf(this, cls.prototype)
-        Object.assign(this, newObject)
-        this.objectNumber = savedObjectNumber
-        this.generationNumber = savedGenerationNumber
-        this.offset = savedOffset
-        if (!(newObject.content instanceof PdfNull)) {
-            this.content = newObject.content as any
-        } else {
-            this.content = savedContent
-        }
-        this.modified = savedModified
-        this.encryptable = savedEncryptable
-        this.compressed = savedCompressed
-        return this as unknown as T
-    }
-
-    resolve<T extends PdfIndirectObject>(
-        cls?: new (options: PdfIndirectObject) => T,
-    ): T {
-        if (cls) {
-            return this.becomes(cls)
-        }
-        return this as unknown as T
+    /** Returns this object, or its wrapper when given a wrapper class. */
+    resolve(): this
+    resolve<W extends PdfWrapper<any>>(cls: PdfWrapperClass<W>): W
+    resolve<U extends PdfIndirectObject>(cls: new (...args: any[]) => U): U
+    resolve(cls?: Function): PdfIndirectObject | PdfWrapper<any> {
+        return resolveAs(this, cls)
     }
 
     get key(): string {

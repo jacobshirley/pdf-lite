@@ -45,7 +45,7 @@ export class PdfAdbePkcs7Sha1SignatureObject extends PdfSignatureObject {
 
     signingInfo?: SigningInfo
 
-    cloneImpl(): this {
+    override clone(): this {
         const clone = new PdfAdbePkcs7Sha1SignatureObject(this)
         if (this.signingInfo) {
             clone.signingInfo = { ...this.signingInfo }

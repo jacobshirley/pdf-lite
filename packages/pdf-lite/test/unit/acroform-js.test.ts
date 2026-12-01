@@ -353,7 +353,7 @@ describe('PdfAcroForm jsEngine integration', () => {
         acroForm.jsEngine = engine
 
         const fieldA = new PdfTextFormField({ form: acroForm })
-        fieldA.objectNumber = 100
+        fieldA.raw.objectNumber = 100
         fieldA.fieldType = 'Text'
         fieldA.name = 'A'
         fieldA.defaultAppearance = '/Helv 12 Tf 0 g'
@@ -363,7 +363,7 @@ describe('PdfAcroForm jsEngine integration', () => {
         acroForm.addField(fieldA)
 
         const fieldB = new PdfTextFormField({ form: acroForm })
-        fieldB.objectNumber = 101
+        fieldB.raw.objectNumber = 101
         fieldB.fieldType = 'Text'
         fieldB.name = 'B'
         fieldB.defaultAppearance = '/Helv 12 Tf 0 g'
